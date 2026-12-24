@@ -1,0 +1,156 @@
+access:
+  key: replace-with-valid-access-key
+url:
+  protocol: https
+  domain: custom-hostname
+  port: '443'
+rabbitmq:
+  nodePort: null
+  managerPort: 15672
+  erlangCookie: 128ad9b8-3d9f-11e8-b467-0ed5f89f718c
+  volumeClaimStorageSize: 3Gi
+  diskFreeAbsoluteLimit: 2Gi
+  fsGroup: 1001
+loglevel: INFO
+ingress:
+  path: /
+  className: nginx
+resources:
+  limits:
+    memory:
+      default: 2Gi
+    cpu:
+      default: 1
+    storage:
+      default: 1Gi
+  requests:
+    memory:
+      default: 512Mi
+    cpu:
+      default: 50m
+    storage:
+      default: 128Mi
+runAsUser: 1000162043
+secrets:
+  rabbit: accelerate-rabbitmq
+  tls: accelerate-tls
+  jwt: accelerate-jwt
+  tokens: accelerate-tokens
+  database: accelerate-database
+  imagePull: accelerate-image-secret
+  initialAdminPassword: accelerate-initial-admin-password
+  montiApm: accelerate-monti-apm
+  opensearchAdminPwSecret: accelerate-opensearch-admin-pw
+randomInitialAdminPassword: true
+serviceAccountName: accelerate-service-account
+pluginIndexUrl: 'https://hclcr.io/files/devops/accelerate/accelerate-plugin-index'
+timeouts:
+  readiness:
+    initialDelaySeconds:
+      default: 60
+    timeoutSeconds:
+      default: 20
+    periodSeconds:
+      default: 30
+    failureThreshold:
+      default: 5
+  liveness:
+    initialDelaySeconds:
+      default: 60
+    timeoutSeconds:
+      default: 20
+    periodSeconds:
+      default: 30
+      background-processor: 60
+    failureThreshold:
+      default: 3
+      background-processor: 10
+openTelemetryEnabled: disabled
+mcpEnabled: true
+openTelemetryLogLevel: INFO
+opentelemetry-collector:
+  image:
+    repository: otel/opentelemetry-collector-contrib
+    tag: 0.95.0
+  fullnameOverride: accelerate-opentelemetry-collector
+  mode: deployment
+  initContainers:
+    - name: init-data-prepper
+      image: registry.access.redhat.com/ubi10/ubi-minimal
+      imagePullPolicy: IfNotPresent
+      command:
+        - sh
+        - '-c'
+        - 'until [ "$(curl -s -o /dev/null -w "%{http_code}" http://accelerate-data-prepper:4900/list)" == "200" ]; do echo waiting for data-prepper; sleep 5; done;'
+  config:
+    receivers:
+      jaeger: null
+      prometheus: null
+      zipkin: null
+    exporters:
+      otlp/traces:
+        endpoint: 'accelerate-data-prepper:21890'
+        tls:
+          insecure: true
+      otlp/metrics:
+        endpoint: 'accelerate-data-prepper:21891'
+        tls:
+          insecure: true
+      otlp/logs:
+        endpoint: 'accelerate-data-prepper:21892'
+        tls:
+          insecure: true
+    service:
+      pipelines:
+        traces:
+          receivers:
+            - otlp
+          exporters:
+            - otlp/traces
+        metrics:
+          receivers:
+            - otlp
+          exporters:
+            - otlp/metrics
+        logs:
+          receivers:
+            - otlp
+          exporters:
+            - otlp/logs
+opensearch:
+  image:
+    repository: opensearchproject/opensearch
+    tag: 2.13.0
+  clusterName: accelerate-opensearch-cluster
+  masterService: accelerate-opensearch-cluster-master
+  singleNode: true
+  envFrom:
+    - secretRef:
+        name: accelerate-opensearch-admin-pw
+  dashboardsPluginVersion: 3.4.0.1
+  opensearchAdminUserName: admin
+  opensearchInternalUserName: kibanaserver
+  fsGroup: 1001
+  runAsUser: 1001
+opensearchDataPrepperReplicas: 1
+marketingVersion: 2026.06 (Refresh 2)
+externalKeycloak:
+  enabled: false
+  url: 'https://external_keycloak/realms/realm_name'
+opensearch_dashboards:
+  service: 'accelerate-opensearch-dashboards:5601'
+mcp:
+  loggingLevel: debug
+imageRegistry:
+  accelerateRegistry: hclcr.io/accelerate/
+  acceleratePath: null
+  docker: docker.io/
+  redhat: registry.access.redhat.com/
+ldapConnectTimeout: '5000'
+disableCertValidation: true
+limit:
+  rate: 10r/s
+  burst: 20
+legacyJenkinsPlugin:
+  enabled: 'false'
+license: accept

@@ -1,0 +1,17 @@
+# Calico CNI (offline) — used by init-kubeadm-master.sh
+
+# Images (already in calico-images.tar):
+#   docker.io/calico/node:v3.28.0
+#   docker.io/calico/cni:v3.28.0
+#   docker.io/calico/kube-controllers:v3.28.0
+#
+# Manifest: calico.yaml
+#   CALICO_IPV4POOL_CIDR = 10.244.0.0/16  (matches kubeadm --pod-network-cidr)
+#   CALICO_IPV4POOL_IPIP = Always         (works on AWS / no native BGP)
+
+# Applied automatically by:
+#   sudo ./init-kubeadm-master.sh <LB_IP>
+#
+# Manual (if needed):
+#   sudo ctr -n k8s.io images import calico-images.tar
+#   kubectl apply -f calico.yaml

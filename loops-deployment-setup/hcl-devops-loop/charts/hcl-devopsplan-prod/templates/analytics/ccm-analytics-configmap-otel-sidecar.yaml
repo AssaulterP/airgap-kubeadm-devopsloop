@@ -1,0 +1,3 @@
+{{- if .Values.global.platform.enabled }}
+{{- include "otel.sidecar.configmap" (dict "serviceName" "plan-analytics" "context" .) -}}
+{{- end }}

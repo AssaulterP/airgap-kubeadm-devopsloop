@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "learning-webserver" "context" .) }}
+  labels:
+    {{- include "devops-platform.labels" (dict "componentName" "learning-webserver" "context" .) | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - port: {{ index .Values "learning-webserver" "service" "port" }}
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    {{- include "devops-platform.selectorLabels" (dict "componentName" "learning-webserver" "context" .) | nindent 4 }}

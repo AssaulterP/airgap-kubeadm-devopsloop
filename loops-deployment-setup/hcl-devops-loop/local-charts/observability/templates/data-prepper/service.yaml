@@ -1,0 +1,20 @@
+{{- if and .Values.enabled .Values.dataPrepper.enabled -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "observability.fullname" . }}-data-prepper
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+    app.kubernetes.io/component: data-prepper
+spec:
+  type: ClusterIP
+  ports:
+    - port: {{ .Values.dataPrepper.ports.otlp }}
+      targetPort: otlp
+      protocol: TCP
+      name: otlp
+  selector:
+    {{- include "observability.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: data-prepper
+{{- end }}

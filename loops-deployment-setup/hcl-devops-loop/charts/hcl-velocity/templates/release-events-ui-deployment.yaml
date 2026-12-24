@@ -1,0 +1,102 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: release-events-ui
+  labels:
+    {{- include "acc.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $vars := merge (dict) . -}}
+      {{- $_ := set $vars "accService" "release-events-ui" -}}
+      {{- include "acc.selector" $vars | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $vars := merge (dict) . -}}
+        {{- $_ := set $vars "accService" "release-events-ui" -}}
+        {{- include "acc.specTemplateLabels" $vars | nindent 8 }}
+      annotations:
+        {{- include "acc.productAnnotations" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccountName }}
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      imagePullSecrets:
+        {{- include "acc.imagePullSecrets" . | nindent 8 }}
+      affinity:
+        {{- $vars := merge (dict) . -}}
+        {{- $_ := set $vars "accWorkloadClass" "transactional" -}}
+        {{- include "acc.nodeAffinity" $vars | nindent 8 }}
+      containers:
+        - name: release-events-ui
+          image:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accImageRegistry" .Values.imageRegistry.accelerateRegistry -}}
+            {{- $_ := set $vars "accImageRegistryPath" .Values.imageRegistry.acceleratePath -}}
+            {{- $_ := set $vars "accImageName" "release-events-ui" -}}
+            {{- $_ := set $vars "accImageTag" "5.2.6.6" -}}
+            {{- include "acc.image" $vars | nindent 12 }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3010
+          env:
+            - name: NODE_OPTIONS
+              {{- $vars := merge (dict) . -}}
+              {{- $_ := set $vars "accService" "release-events-ui" -}}
+              {{- include "acc.maxOldSpaceSize" $vars | nindent 14 }}
+            - name: NODE_ENV
+              value: production
+            - name: PORT
+              value: '3010'
+            - name: LOG_LEVEL
+              value: {{ .Values.loglevel }}
+            - name: release_events_api__host
+              value: {{ template "root.url.releaseEventsApi" . }}
+            - name: security_api__host
+              value: {{ template "root.url.securityApiHost" . }}
+            - name: reporting_consumer__host
+              value: {{ template "root.url.reportingConsumer" . }}
+            - name: version
+              value: {{ .Chart.Version }}
+            - name: MARKETING_VERSION
+              value: {{ .Values.marketingVersion | quote }}
+            - name: PLATFORM_ENABLED
+              value: {{ quote ((.Values.global).platform).enabled }}
+            - name: EXTERNAL_KEYCLOAK_ENABLED
+              value: {{ quote ((.Values.externalKeycloak).enabled) }}
+            - name: OPEN_TELEMETRY
+              value: {{ .Values.openTelemetryEnabled }}
+            - name: OPEN_TELEMETRY_LOG_LEVEL
+              value: {{ .Values.openTelemetryLogLevel }}
+            - name: OPEN_TELEMETRY_COLLECTOR
+              value: {{ index .Values "opentelemetry-collector" "fullnameOverride" }}
+            - name: contextPath
+              value: {{ .Values.ingress.path }}
+            - name: PLATFORM_PATH
+              value: {{ ((.Values.global).platform).path }}
+            - name: ENABLE_LEGACY_JENKINS_PLUGIN
+              value: {{ .Values.legacyJenkinsPlugin.enabled | default "false" | quote }}
+            {{- include "acc.nodeTlsCaEnv" . | nindent 12 }}
+            - name: BRANDING
+              value: HCL
+          resources:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "release-events-ui" -}}
+            {{- include "acc.resources" $vars | nindent 12 }}
+          securityContext:
+            {{- include "acc.securityContext" . | nindent 12 }}
+          livenessProbe:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "release-events-ui" -}}
+            {{- $_ := set $vars "accLivenessPort" 3010 -}}
+            {{- include "acc.livenessProbe" $vars | nindent 12 }}
+          readinessProbe:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "release-events-ui" -}}
+            {{- $_ := set $vars "accReadinessPort" 3010 -}}
+            {{- include "acc.readinessProbe" $vars | nindent 12 }}
+          {{- include "acc.caBundleVolumeMounts" . | nindent 10 }}
+      {{- include "acc.caBundleVolumes" . | nindent 6 }}

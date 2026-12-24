@@ -1,0 +1,28 @@
+{{- if (.Capabilities.APIVersions.Has "getambassador.io/v2") }}
+{{- if or (.Values.ingress.host) ((.Values.global).platform).enabled }}
+{{- include "sch.config.init" (list . "hcl-launch-server.sch.chart.config.values") -}}
+{{- $fullName := include "sch.names.fullName" (list .) -}}
+apiVersion: getambassador.io/v2
+kind: Mapping
+metadata:
+  name: {{ $fullName }}
+  labels:
+{{ include "sch.metadata.labels.standard" (list . "mapping") | indent 4 }}
+spec:
+{{- if ((.Values.global).platform).enabled }}
+  host: {{ .Values.global.domain }}
+  prefix: {{ .Values.ingress.path }}
+  bypass_auth: true
+  rewrite: ""
+{{- else }}
+  host: {{ .Values.ingress.host }}
+  prefix: /
+{{- end }}
+  timeout_ms: 0
+{{- if .Values.secureConnections.required }}
+  service: https://{{ $fullName }}:8443
+{{- else }}
+  service: http://{{ $fullName }}:8080
+{{- end }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,123 @@
+{{- if and (not ((.Values.global).platform).enabled) .Values.externalKeycloak.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: accelerate-data-prepper
+  labels:
+    {{- include "acc.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- $vars := merge (dict) . -}}
+      {{- $_ := set $vars "accService" "accelerate-data-prepper" -}}
+      {{- include "acc.selector" $vars | nindent 6 }}
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        {{- $vars := merge (dict) . -}}
+        {{- $_ := set $vars "accService" "accelerate-data-prepper" -}}
+        {{- include "acc.specTemplateLabels" $vars | nindent 8 }}
+      annotations:
+        {{- include "acc.productAnnotations" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccountName }}
+      securityContext:
+        {{- include "acc.opensearchSecurityContext" . | nindent 8 }}
+      imagePullSecrets:
+        {{- include "acc.imagePullSecrets" . | nindent 8 }}
+      affinity:
+        {{- $vars := merge (dict) . -}}
+        {{- $_ := set $vars "accWorkloadClass" "external" -}}
+        {{- include "acc.nodeAffinity" $vars | nindent 8 }}
+      initContainers:
+        - name: init-data-prepper-config
+          image:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accImageRegistry" .Values.imageRegistry.accelerateRegistry -}}
+            {{- $_ := set $vars "accImageRegistryPath" .Values.imageRegistry.acceleratePath -}}
+            {{- $_ := set $vars "accImageName" "opensearch-dataprepper" -}}
+            {{- $_ := set $vars "accImageTag" "1.0.0.2" -}}
+            {{- include "acc.image" $vars | nindent 12 }}
+          command:
+            - /bin/sh
+            - '-c'
+          args:
+            - |
+              cp /etc/init-data-prepper/pipelines.yaml /etc/data-prepper/pipelines.yaml
+              cp /etc/init-data-prepper/data-prepper-config.yaml /etc/data-prepper/data-prepper-config.yaml
+              sed -i 's/${OPENSEARCH_PASSWORD}/'$(echo $OPENSEARCH_PASSWORD)'/' /etc/data-prepper/pipelines.yaml
+
+              # Substitute all environment variables in the pipeline config
+              sed -i 's/${INITIAL_BEARER_TOKEN}/'$INITIAL_BEARER_TOKEN'/' /etc/data-prepper/pipelines.yaml
+          env:
+            - name: OPENSEARCH_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: opensearch-user-passwords
+                  key: opensearchAdminPass
+            - name: INITIAL_BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: accelerate-tokens
+                  key: apiToken
+          volumeMounts:
+            - name: data-prepper-config-volume
+              mountPath: /etc/data-prepper
+            - name: init-data-prepper-config-volume
+              mountPath: /etc/init-data-prepper
+            - name: data-prepper-logs
+              mountPath: /usr/share/data-prepper/log
+      containers:
+        - name: data-prepper
+          image:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accImageRegistry" .Values.imageRegistry.accelerateRegistry -}}
+            {{- $_ := set $vars "accImageRegistryPath" .Values.imageRegistry.acceleratePath -}}
+            {{- $_ := set $vars "accImageName" "opensearch-dataprepper" -}}
+            {{- $_ := set $vars "accImageTag" "1.0.0.2" -}}
+            {{- include "acc.image" $vars | nindent 12 }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - bin/data-prepper
+            - /etc/data-prepper/pipelines.yaml
+            - /etc/data-prepper/data-prepper-config.yaml
+          env:
+            - name: JAVA_OPTS
+              value: '-Xms1g -Xmx1g'
+            - name: BRANDING
+              value: HCL
+          ports:
+            - containerPort: 4900
+          resources:
+            {{- include "acc.resources.opensearchpods" . | nindent 12 }}
+          securityContext:
+            {{- include "acc.securityContext" . | nindent 12 }}
+          volumeMounts:
+            - name: data-prepper-config-volume
+              mountPath: /etc/data-prepper
+            - name: data-prepper-logs
+              mountPath: /usr/share/data-prepper/log
+          livenessProbe:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "accelerate-data-prepper" -}}
+            {{- $_ := set $vars "accLivenessPort" 4900 -}}
+            {{- $_ := set $vars "accLivenessPath" "/list" -}}
+            {{- include "acc.livenessProbe" $vars | nindent 12 }}
+          readinessProbe:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "accelerate-data-prepper" -}}
+            {{- $_ := set $vars "accReadinessPort" 4900 -}}
+            {{- $_ := set $vars "accReadinessPath" "/list" -}}
+            {{- include "acc.readinessProbe" $vars | nindent 12 }}
+      restartPolicy: Always
+      volumes:
+        - name: data-prepper-config-volume
+          emptyDir: {}
+        - name: init-data-prepper-config-volume
+          configMap:
+            name: accelerate-standalone-data-prepper-pipelines-config
+        - name: data-prepper-logs
+          emptyDir: {}
+{{- end }}

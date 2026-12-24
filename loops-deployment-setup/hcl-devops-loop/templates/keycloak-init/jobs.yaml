@@ -1,0 +1,66 @@
+{{- $keycloak := (index .Values "keycloak") | default (dict) -}}
+{{- $keycloakInit := (index $keycloak "init") | default (dict) -}}
+{{- $keycloakInitOauth := (index $keycloakInit "oauth") | default (dict) -}}
+{{- $keycloakInitOauthEnabled := true -}}
+{{- if hasKey $keycloakInitOauth "enabled" -}}
+{{- $keycloakInitOauthEnabled = index $keycloakInitOauth "enabled" -}}
+{{- end -}}
+{{- if $keycloakInitOauthEnabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    app.kubernetes.io/instance: '{{ .Release.Name }}'
+    app.kubernetes.io/managed-by: '{{ .Release.Service }}'
+    app.kubernetes.io/name: keycloak-init
+    app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+    app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+    helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+  name: '{{ .Release.Name }}-keycloak-oauth-init{{ .Release.Revision }}'
+spec:
+  ttlSecondsAfterFinished: 604800
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: '{{ .Release.Name }}'
+        app.kubernetes.io/managed-by: '{{ .Release.Service }}'
+        app.kubernetes.io/name: keycloak-init
+        app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+        app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+        helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      restartPolicy: Never
+      containers:
+        - name: main
+          command:
+          - sh
+          - -ec
+          - |
+            ./wait.sh $KEYCLOAK_URL/realms/$REALM_NAME/
+            ./realm-session-config.sh
+            ./oauth-init.sh
+          env:
+{{ include "devops-platform.container.keycloak-init-sh-env" $ | nindent 12 }}
+            - name: SSO_SESSION_IDLE_TIMEOUT
+              value: '{{ index .Values "keycloak" "ssoSessionIdleTimeout" | default 86400 }}'
+            - name: SSO_SESSION_MAX_LIFESPAN
+              value: '{{ index .Values "keycloak" "ssoSessionMaxLifespan" | default 86400 }}'
+            - name: OAUTH_SCOPES_JSON
+              value: '{{ include "devops-platform.oauthScopesJson" . }}'
+            - name: ALLOWED_CLIENT_SCOPES_JSON
+              value: '{{ include "devops-platform.scopeNamesJson" . }}'
+            - name: ALLOW_DEFAULT_SCOPES
+              value: 'true'
+            - name: ALLOWED_CLIENT_SCOPES_UPDATE_EXISTING
+              value: 'true'
+            - name: TRUSTED_HOSTS_ACTION
+              value: 'delete'
+          {{- include "devops-platform.container.keycloak-init-sh-trailer" $ | nindent 10 }}
+      volumes:
+{{- template "devops-platform.volumes.keycloak-init-sh" $ }}
+{{- template "devops-platform.volumes.trust-store" $ }}
+    {{- end }}

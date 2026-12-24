@@ -1,0 +1,87 @@
+# Default values for DevOpsDeploy agent chart.
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+
+# Globals variables
+global:
+  imageRegistry: "hclcr.io"
+  externalImageRegistry: ""  # Airgap, location of "external" image(s) ie. MySQL
+  imagePullSecrets: []
+  hclCertSecretName: ""
+  privateCaBundleSecretName: ""
+  platform:
+    enabled: false
+
+# DevOps Deploy Version
+version: "8.2.2.1"
+
+# Number of replicas/instances of the agent
+replicas:
+  agent: 1
+
+image:
+  pullPolicy: IfNotPresent
+  secret: ""
+
+license:
+  accept: false
+
+statefulset:
+  annotations: {}
+  topologySpreadConstraints:
+    enabled: false
+    maxSkew: 1
+    topologyKey: "kubernetes.io/arch"
+    whenUnsatisfiable: ScheduleAnyway
+
+# Persistent storage for agent configuration files
+persistence:
+  enabled: true
+  useDynamicProvisioning: true
+  fsGroup: "1001"
+  
+confVolume:
+  name: "conf"
+  existingClaimName: ""
+  storageClassName: ""
+  size: "5Gi"
+  accessMode: "ReadWriteOnce"
+
+# DevOps Deploy Agent Relay URI 
+# random:(http://relay1:20080,http://relay2:20080)
+relayUri: ""
+
+# DevOps Deploy Agent Relay Codestation URL 
+# random:(https://relay1:20081,https://relay2:20081)
+codestationUrl: ""
+
+# DevOps Deploy Server URI
+# random:(wss://devopsdeploy1.example.com:7919,wss://devopsdeploy2.example.com:7919)
+serverUri: ""
+
+# Secret holding keystore password
+secret:
+  name: ""
+
+# Initial teams and types this agent will be assigned to.
+# team1:type1,team2:type2
+agentTeams: ""
+
+# User specified PV containing utilities to be executed by the DevOps Deploy agent
+# userUtils.executablesPath can list multiple directories, comma separated
+userUtils:
+  existingClaimName: ""
+  executablesPath: "."
+
+resources:
+  constraints: 
+    enabled: true
+  limits:
+    cpu: 2000m
+    memory: 2Gi
+  requests:
+    cpu: 50m
+    memory: 200Mi
+
+javaContainerOptions:
+  activeProcessorCount: 2

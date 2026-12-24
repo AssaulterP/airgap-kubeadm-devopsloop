@@ -1,0 +1,53 @@
+{{- if .Capabilities.APIVersions.Has "route.openshift.io/v1" }}
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: accelerate-route
+  labels:
+    {{- include "acc.labels" . | nindent 4 }}
+  {{- if ne .Values.ingress.path "/" }}
+  annotations:
+    haproxy.router.openshift.io/rewrite-target: /
+  {{- end }}
+spec:
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Allow
+  host: {{ include "acc.domain" . }}
+  path: {{ .Values.ingress.path }}
+  port:
+    targetPort: 8080
+  to:
+    kind: Service
+    name: accelerate-router
+    weight: 100
+  wildcardPolicy: None
+---
+{{- if .Values.mcpEnabled }}
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: accelerate-mcp-route
+  labels:
+    {{- include "acc.labels" . | nindent 4 }}
+  {{- if ne .Values.ingress.path "/" }}
+  annotations:
+    haproxy.router.openshift.io/rewrite-target: "/.well-known/oauth-protected-resource/mcp"
+  {{- end }}
+spec:
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Allow
+  host: {{ include "acc.domain" . }}
+  path: {{ printf "/.well-known/oauth-protected-resource%s/mcp" .Values.ingress.path }}
+  port:
+    targetPort: 8080
+  to:
+    kind: Service
+    name: accelerate-router
+    weight: 100
+  wildcardPolicy: None
+{{- end }}
+---
+{{- end }}

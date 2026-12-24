@@ -1,0 +1,1341 @@
+# Default values for devops-platform.
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+
+global:
+  domain: "" #Required
+  serviceDomainPrefix: "service-"
+  imagePullSecret: "hcl-entitlement-key"
+  imagePullSecrets:
+  - name: "hcl-entitlement-key" 
+  #imageRegistry: ""
+  externalImageRegistry: ""
+
+  hclCertSecretName: #Optional; used if Ingress requires a secret or to terminate TLS in Host or Route directly
+  privateCaBundleSecretName: ""
+
+  ambassadorId: ""
+  observability:
+    enabled: false
+    sidecar:
+      # Enables the OTel sidecar for platform microservices.
+      enabled: false
+    blackbox:
+      enabled: false
+      persistence:
+        enabled: true
+
+  k5:
+    # Needed for DevOps Model
+    identity:
+      createClient: true
+
+  cmdKubectl: kubectl
+
+  rationalLicenseKeyServer: ""
+  hclLicensingURL: https://cls.hcl-software.com
+  hclLicensingID: ""
+
+  oauth:
+  # Grouped OAuth scope model:
+  # - audience: base audience/client identifier (e.g. api:loop)
+  # - scopes: scope suffixes appended to audience (e.g. all -> api:loop:all, tests:read -> api:deploy:tests:read)
+  # - audienceClients: for api:* audiences, only listed clients get client-level audience mapping
+  - audience: mcp:loop
+    scopes: [ all ]
+    description: Access to Loop MCP tools
+    mapAudience: true
+  - audience: mcp:control
+    scopes: [ all ]
+    description: Access to Control MCP tools
+    mapAudience: true
+  - audience: api:suite
+    scopes: [ all ]
+    description: Access to Loop application APIs within your roles
+    mapAudience: false
+    audienceClients:
+    - api:loop
+    - api:tenant
+    - api:licensing
+    - mcp:control
+    - devopsautomation
+    - devopsloop
+    - devopstenant
+    - devopslicensing
+  - audience: api:loop
+    scopes: [ all ]
+    description: Access to Loop APIs
+    mapAudience: false
+    audienceClients:
+    - api:tenant
+    - mcp:loop
+    - devopsautomation
+    - devopstenant
+    - devopsloop
+    - api:code
+  - audience: api:tenant
+    scopes: [ all ]
+    description: Access to Tenant APIs
+    mapAudience: false
+    audienceClients:
+    - api:loop
+    - api:licensing
+    - mcp:loop
+    - devopsautomation
+    - devopsloop
+    - api:code
+    - devopstenant
+    - devopslicensing
+  - audience: mcp:plan
+    scopes: [ all ]
+    description: Access to DevOps Plan MCP tools
+    mapAudience: true
+  - audience: api:plan
+    scopes: [ all ]
+    description: Access to Plan APIs
+    mapAudience: false
+    audienceClients:
+    - api:loop
+    - api:tenant
+    - mcp:plan
+    - devopsloop
+    - devopstenant
+  - audience: api:control
+    scopes: [ all ]
+    description: Access to Control APIs
+    mapAudience: false
+    audienceClients:
+    - api:loop
+    - api:tenant
+    - mcp:control
+    - git-credential-manager
+    - devopsloop
+    - devopstenant
+    - devopscode
+    - devopscode-genie
+    - devopsplan-service
+  - audience: mcp:velocity
+    scopes: [ all ]
+    description: Access to DevOps Velocity MCP tools
+    mapAudience: true
+  - audience: api:velocity
+    scopes: [ all ]
+    description: Access to DevOps Velocity APIs
+    mapAudience: false
+    audienceClients:
+    - api:loop
+    - api:tenant
+    - mcp:velocity
+    - devopsloop
+    - devopstenant
+  - audience: mcp:deploy
+    scopes: [ all ]
+    description: Access to DevOps Deploy MCP tools
+    mapAudience: true
+  - audience: api:deploy
+    scopes: [ all ]
+    description: Access to DevOps Deploy APIs
+    mapAudience: false
+    audienceClients:
+    - api:loop
+    - api:tenant
+    - mcp:deploy
+    - devopsloop
+    - devopstenant
+  - audience: mcp:test
+    scopes: [ all ]
+    description: Access to DevOps TestHub MCP tools
+    mapAudience: true
+  - audience: api:test
+    scopes: [ all ]
+    description: Access to DevOps TestHub APIs
+    mapAudience: false
+    audienceClients:
+    - api:loop
+    - api:tenant
+    - mcp:test
+    - devopsloop
+    - devopstenant
+  - audience: mcp:build
+    scopes: [ all ]
+    description: Access to DevOps Build MCP tools
+    mapAudience: true
+  - audience: api:build
+    scopes: [ all ]
+    description: Access to DevOps Build APIs
+    mapAudience: false
+    audienceClients:
+    - api:loop
+    - api:tenant
+    - mcp:build
+    - devopsloop
+    - devopstenant
+  - audience: api:code
+    scopes: [ all ]
+    description: Access to DevOps Code APIs
+    mapAudience: false
+    audienceClients:
+    - devopscode
+    - devopscode-genie
+    - devopstenant
+    - devopsloop
+    - api:loop
+    - api:tenant
+    - devopsplan-service
+  # TODO: Clarify what defaultScopes configures and which clients/scopes must live here.
+  defaultScopes:
+  - name: api:control:all
+    description: Access to Control APIs
+    mapAudience: false
+    clients:
+    - devopscode
+    - devopscode-genie
+  # This section allows cross-service referencing of client IDs (eg. so Control can look up the Code service account metadata and add it to PRs)
+  clients:
+    codeService:
+      # Must match hcl-devopscode.platform.oidc.serviceClientId
+      clientId: "devopscode-genie"
+    planService:
+      # Must match hcl-devopsplan-prod.platform.oidc.serviceClientId
+      clientId: "devopsplan-service"
+
+  platform:
+    enabled: true #Must be enabled
+
+    path: /automation
+    embedPath: /embed?path= #relative to path
+
+    brand: HCL
+
+    oidc:
+      logoutPath: /auth/realms/devops-automation/protocol/openid-connect/logout
+
+      issuerPath: /auth/realms/devops-automation
+      authorizationPath: /auth/realms/devops-automation/protocol/openid-connect/auth
+      tokenPath: /auth/realms/devops-automation/protocol/openid-connect/token
+      userinfoPath: /auth/realms/devops-automation/protocol/openid-connect/userinfo
+      introspectionPath: /auth/realms/devops-automation/protocol/openid-connect/introspect
+      jwksPath: /auth/realms/devops-automation/protocol/openid-connect/certs
+
+    smtp:
+      sender: "" #Required
+      host: "" #Required
+      port: "" #Required - should be an integer
+      username: "" #Optional, leave blank if not needed
+      password: "" #Optional, leave blank if not needed
+      startTLS: false
+      smtps: false
+
+    emissary:
+      ingressClassName: "ambassador"
+      listener:
+        securityModel: XFP
+        l7Depth: 0 #Layer 7 depth; auto-incremented if Ingress forwarding is enabled
+      ingressForwarding:
+        #Set to true to enable Ingress forwarding
+        #Set false to disable Ingress forwarding if an ingress controller is installed 
+        #and you need to use Emmissary ingress directly
+        enabled: true
+        className: "" #Optional; set to the name of the IngressClass to use if necessary
+
+# Change license to true to indicate you have read and agree to license agreements : https://ibm.biz/devops-automation-license
+license: false
+
+emissary:
+  host:
+    enabled: true
+    authority: none
+
+  service:
+    name: emissary-ingress #Name of Emissary ingress service
+    namespace: emissary #Namespace for Emissary ingress service
+    httpPort: 80 #Http forward port for Emissary ingress service
+
+  listener:
+    httpsPort: 8443
+    httpPort: 8080
+    deployWssPort: 7919
+    buildWssPort: 7920
+    sshPort: 9022
+
+  ingressForwarding:
+    nginx:
+      proxyBufferSize: 32k
+      proxyBuffersNumber: 8
+      proxyBusyBuffersSize: 32k
+      proxyBodySize: 40m
+
+frontend:
+  replicaCount: 1
+  image: hcl-devops-automation-frontend:4680603
+  name: devops-automation-frontend
+  service:
+    port: 8080
+
+  ingress:
+    timeout: 10000
+
+  serviceAccount:
+    create: true
+    annotations: {}
+
+  #Standard labels and annotations will automatically be applied
+  deploymentAnnotations: {}
+  podAnnotations: {}
+  podLabels: {}
+
+  resources: {}
+
+tenant:
+  replicaCount: 1
+  image: hcl-devops-automation-tenant:20eecdf
+  name: devops-automation-tenant
+  service:
+    port: 8080
+
+  javaOpts: "-Djdk.httpclient.enableAllMethodRetry=true"
+
+  apiPath: /rest
+
+  platform:
+    oidc:
+      clientId: "devopstenant"
+      clientSecret: '{{ .Release.Name }}-hcl-devops-platform-tenant-oauth'
+      clientRoles: realm-management|manage-realm|manage-clients|manage-authorization|view-users|query-users|impersonation|manage-users devopstenant|ROLE_ADMIN|ROLE_USER|ROLE_SYSTEM
+    api:
+      clientId: "api:tenant"
+      clientSecret: '{{ .Release.Name }}-hcl-devops-platform-tenant-api-oauth'
+
+  ingress:
+    path: /tenant
+    timeout: 60000
+
+  # Logging configuration
+  logging:
+    level:
+      # Set to DEBUG to troubleshoot 403 authorization issues
+      org.springframework.security: INFO
+      # Uncomment for detailed JWT/OAuth2 debugging:
+      # org.springframework.security.oauth2: DEBUG
+      # org.springframework.security.web: DEBUG
+      # OpenTelemetry configuration
+  otel:
+    exporter: logging
+    # endpoint: http://otel-collector:4318
+
+  existingPostgresqlPassword: ''
+
+  serviceAccount:
+    create: true
+    annotations: {}
+
+  #Standard labels and annotations will automatically be applied
+  deploymentAnnotations: {}
+  podAnnotations: {}
+  podLabels: {}
+
+  readinessProbe:
+    enabled: true
+
+  resources: {}
+
+  # Diagnostic archive access — mounted read-only from the observability blackbox PVC.
+  # Only takes effect when global.observability.blackbox.enabled=true and persistence.enabled=true.
+  diagnostics:
+    archivePath: /var/lib/otel/archive/bundles
+
+analyticsai:
+  replicaCount: 1
+  image: hcl-devops-automation-analyticsai:2facd838
+  name: devops-automation-analyticsai
+  # Optional: supply a base64-encoded 32-byte AES-256 key to pin the encryption key value.
+  # If empty (default), a cryptographically random key is generated on first install and
+  # preserved on all subsequent upgrades via the Kubernetes secret.
+  # WARNING: if the Kubernetes secret is deleted, the key cannot be recovered and any
+  # data encrypted with it will be unrecoverable. Back up the secret if needed.
+  mcpTokenEncryptionKey: ""
+  chatGuardrail:
+    enabled: true
+    maxMessages: 50
+    strategy: FIFO
+  service:
+    port: 8080
+  apiPath: /rest
+
+  socketPath: /socket.io
+  platform:
+    oidc:
+      clientId: "devopsanalyticsai"
+      clientSecret: '{{ .Release.Name }}-hcl-devops-platform-analyticsai-oauth'
+      clientRoles: devopsanalyticsai|ROLE_ADMIN|ROLE_USER|ROLE_SYSTEM
+
+  ingress:
+    path: /analyticsai
+    timeout: 3600000
+    idle_timeout: 3600000
+
+  opensearch:
+    indexname: loopgenieV1
+    # Schema version of the Loop Genie tool-search index. Bump ONLY on a breaking
+    # mapping change (an existing field's type changes). On the next startup the
+    # server rebuilds the index under a new alias-backed version; additive field
+    # additions do not need a bump and are reconciled automatically.
+    toolIndexSchemaVersion: 1
+
+  existingPostgresqlPassword: ''
+
+  serviceAccount:
+    create: true
+    annotations: {}
+
+  #Standard labels and annotations will automatically be applied
+  deploymentAnnotations: {}
+  podAnnotations: {}
+  podLabels: {}
+
+  # Security context specific to analyticsai container
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+      - ALL
+    readOnlyRootFilesystem: false
+    seccompProfile:
+      type: RuntimeDefault
+
+  # Optional configuration overrides for AnalyticsAI.
+  # Files still come from the image by default:
+  # - /app/prompts for agent prompts
+  # - /app/context for context prompt templates
+  # - /app/config for workflow/runtime JSON config files
+  # When enabled, only keys listed in promptFiles/contextFiles/configFiles are overlaid via ConfigMap using subPath mounts.
+  configOverrides:
+    enabled: false
+    promptFiles: {}
+    contextFiles: {}
+    # To override the built-in LLM model catalogue, set enabled: true and add:
+    #   configFiles:
+    #     llm_models.json: |
+    #       [{"id": "my-model", "name": "My Model", "provider": "openai", "contextWindow": 128000}]
+    # This mounts the file at /app/config/llm_models.json inside the container,
+    # replacing the entire built-in list. The backend load priority is:
+    #   1. LLM_MODELS_CONFIG env var (legacy)
+    #   2. /app/config/llm_models.json (this mechanism)
+    #   3. Built-in defaults baked into context_window.py
+    configFiles: {}
+    defaultTaskFiles: {}
+    defaultTaskIconFiles: {}
+
+  resources: {}
+
+mcploop:
+  replicaCount: 1
+  image: hcl-devops-automation-mcploop:7a8b0d7
+  name: devops-automation-mcploop
+  service:
+    port: 8080
+  apiPath: /rest
+  platform:
+    oidc:
+      clientId: "mcp:loop"
+      rolesClaim: "roles"
+      teamspacesClaim: "teamspaces"
+      entitlementsClaim: "entitlements"
+      clientSecret: '{{ .Release.Name }}-hcl-devops-platform-mcploop-oauth'
+      clientRoles: mcp:loop|ROLE_ADMIN|ROLE_USER|ROLE_SYSTEM
+
+  ingress:
+    path: /loop/mcp
+    timeout: 60000
+
+  existingPostgresqlPassword: ''
+
+  serviceAccount:
+    create: true
+    annotations: {}
+
+  #Standard labels and annotations will automatically be applied
+  deploymentAnnotations: {}
+  podAnnotations: {}
+  podLabels: {}
+
+  resources: {}
+
+loop:
+  replicaCount: 1
+  image: hcl-devops-automation-loop:dfb7f2e
+  name: devops-automation-loop
+  service:
+    port: 8080
+
+  apiPath: /rest
+
+  platform:
+    oidc:
+      clientId: "devopsloop"
+      clientSecret: '{{ .Release.Name }}-hcl-devops-platform-loop-oauth'
+      clientRoles: realm-management|view-users|query-users|manage-users|view-clients api:loop|ROLE_ADMIN|ROLE_USER|ROLE_SYSTEM
+    api:
+      clientId: "api:loop"
+      clientSecret: '{{ .Release.Name }}-hcl-devops-platform-loop-api-oauth'
+
+  ingress:
+    path: /loop
+    timeout: 60000
+
+  existingPostgresqlPassword: ''
+
+  serviceAccount:
+    create: true
+    annotations: {}
+
+  #Standard labels and annotations will automatically be applied
+  deploymentAnnotations: {}
+  podAnnotations: {}
+  podLabels: {}
+
+  resources: {}
+
+licensing:
+  replicaCount: 1
+  image: hcl-devops-automation-licensing:65d9673
+  name: devops-automation-licensing
+  service:
+    port: 8080
+
+  apiPath: /rest
+
+  platform:
+    oidc:
+      clientId: "devopslicensing"
+      clientSecret: '{{ .Release.Name }}-hcl-devops-platform-licensing-oauth'
+      clientRoles: realm-management|view-users|query-users|manage-users devopslicensing|ROLE_ADMIN|ROLE_USER|ROLE_SYSTEM
+    api:
+      clientId: "api:licensing"
+      clientSecret: '{{ .Release.Name }}-hcl-devops-platform-licensing-api-oauth'
+
+  ingress:
+    path: /license
+    timeout: 60000
+
+  existingPostgresqlPassword: ''
+
+  serviceAccount:
+    create: true
+    annotations: {}
+
+  #Standard labels and annotations will automatically be applied
+  deploymentAnnotations: {}
+  podAnnotations: {}
+  podLabels: {}
+
+  resources: {}
+
+keycloak-init:
+  serviceAccount:
+    create: true
+    annotations: {}
+
+  #Standard labels and annotations will automatically be applied
+  deploymentAnnotations: {}
+  podAnnotations: {}
+  podLabels: {}
+
+  resources: {}
+
+init:
+  image: hcl-devops-automation-jdk25:9464520
+
+learning-webserver:
+  replicaCount: 1
+  image: hcl-devops-automation-nginx:dbf30db
+  name: devops-automation-learning-webserver
+
+  pvc:
+    storageClassName:
+    accessMode: ReadWriteMany
+    size: 5Gi
+
+  securityContext:
+    privileged: false
+    readOnlyRootFilesystem: false
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+      - ALL
+    seccompProfile:
+      type: RuntimeDefault
+
+  service:
+    port: 8080
+
+  ingress:
+    path: /learning/applications
+    timeout: 60000
+
+  serviceAccount:
+    create: true
+    annotations: {}
+
+  #Standard labels and annotations will automatically be applied
+  deploymentAnnotations: {}
+  podAnnotations: {}
+  podLabels: {}
+
+  resources: {}
+  
+learning-deployment:
+  replicaCount: 1
+  image: hcl-devops-loop-learning-app-backend:a225846
+  name: learning-app
+
+  service:
+    port: 8080
+
+  serviceAccount:
+    create: false
+
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+keycloak:
+  realmName: "devops-automation"
+  #Realm roles and groups are defined below. Note: DevOps Test also creates ROLE_ADMIN. Defining it here is redundant, but retained for consistency.
+  realmRoles: '[{"name":"ROLE_USER","description":"User role"},{"name":"ROLE_ADMIN","description":"Admin role"},{"name":"ROLE_SYSTEM","description":"System role"}]'
+  realmGroups: '[{"name":"Users","realmRoles":["ROLE_USER"]},{"name":"Admins","realmRoles":["ROLE_ADMIN"]}]'
+
+  # Keycloak realm session timeout settings (in seconds)
+  # ssoSessionIdleTimeout: Time a session can be idle before it expires (default: 86400 = 24 hours)
+  # ssoSessionMaxLifespan: Maximum time a session remains valid regardless of activity (default: 86400 = 24 hours)
+  ssoSessionIdleTimeout: 86400
+  ssoSessionMaxLifespan: 86400
+
+platform:
+  redirectRoot: true
+
+  imagePullPolicy: IfNotPresent
+  #imageRegistry: "some repo" # Overrides global image registry
+
+  oidc:
+    clientId: devopsautomation
+    logoutPath: /logout #Fixed value
+    rolesClaim: roles
+    teamspacesClaim: "teamspaces"
+    entitlementsClaim: "entitlements"
+    enableIDToken: false
+
+  deploy:
+    enabled: true
+    mapDeployAgent: true
+
+  plan:
+    enabled: true
+
+  velocity:
+    enabled: true
+    plugins:
+      #BRAND: These plugin images are for IBM, the HCL images reside in the Jenkinsfile. Be sure to update the sed if changing these!
+      plan:
+        image: hclcr.io/accelerate/ucv-ext-compass:1.2.7
+      control:
+        image: hclcr.io/accelerate/ucv-ext-control:1.1.3
+      test:
+        image: hclcr.io/accelerate/ucv-ext-onetest-server:1.0.32
+      deploy:
+        image: hclcr.io/accelerate/ucv-ext-launch:5.1.10
+      build:
+        image: hclcr.io/accelerate/ucv-ext-build:1.1.5
+      yaml:
+        image: hclcr.io/accelerate/ucv-ext-yaml-executor:0.0.15
+      handlebars:
+        image: urbancode/ucv-ext-handlebars-reporter:2.0.5
+
+  code:
+    enabled: true
+
+  build:
+    enabled: true
+    agentName: devops-build-agent-0
+
+  model:
+    enabled: false
+
+  appscan:
+    enabled: false
+    externalURL: ""
+    keycloak:
+      enabled: false
+      clientId: "appscan360"
+      redirectPath: "/api/v4/signin-oidc"
+
+  harbor:
+    enabled: false
+
+  # this is the featureflag which enables and disable the loop disable feature   
+  disable:
+    enabled: true
+
+  # this is for intervals and attempts for loop tasks
+  loopSettings:
+    interval: 6000
+    maxRetries: 200
+    INACTIVITY_TIMEOUT: 86400000 #24 hours
+    TOKEN_TIME_REMAINING_THRESHOLD: 900000 # 15 minutes in ms
+    TOKEN_EXPIRY_CHECK_INTERVAL: 5000 #5 seconds
+    SESSION_CHECK_INTERVAL: 5000 #5 seconds
+
+  # this is the featureflag which enables and disable the loop and teamspace edit feature   
+  manage_users_teamspace:
+    enabled: true
+  manage_users_loop:
+    enabled: true
+
+  # this is the featureflag which enables and disable the loop and teamspace members delete icon feature in edit page
+  delete_user:
+    enabled: true
+
+  # this is the featureflag which enables and disable search functionality
+  search:
+    enabled: true
+
+  # this is the featureflag which enables and disable stop functionality
+  stopPrompt:
+    enabled: false
+
+  # this is the featureflag which enables and disable the dark mode toggle
+  darkMode:
+    enabled: false
+
+  # this is the featureflag which enables and disable the diagnostic archives menu item
+  diagnosticArchives:
+    enabled: false
+
+  # feature flag for Azure OpenAI embedding deployment field in AI integration UI.
+  # Disabled by default — enable once a dedicated embedding deployment exists in Azure.
+  azureEmbeddingDeployment:
+    enabled: false
+
+  podSecurityContext:
+    fsGroup: 1001
+    runAsUser: 1001
+    runAsNonRoot: true
+  securityContext:
+    capabilities:
+      drop:
+      - ALL
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    seccompProfile:
+      type: RuntimeDefault
+
+  livenessProbe:
+    enabled: false
+    httpGet:
+      path: /
+      port: http
+
+  readinessProbe:
+    enabled: false # Disabled globally; only tenant has readiness probe enabled
+    httpGet:
+      path: /
+      port: http
+
+  #Standard labels and annotations will automatically be applied
+  deploymentAnnotations: {}
+  podAnnotations: {}
+  podLabels: {}
+
+#DevOps Test
+hcl-devops:
+  platform:
+    api:
+      oidc:
+        clientId: "api:test"
+    mcp:
+      oidc:
+        clientId: "mcp:test"
+        clientSecret: '{{ .Release.Name }}-hcl-devops-platform-testmcp-oauth'
+  ingress:
+    path: '/test'
+    host:
+      enabled: false
+    cert:
+      create: false
+      selfSigned: false
+  license: true
+  keycloak:
+    realm: devops-automation
+    theme: isv
+  # Configure devops-prod to add a postgres DB and user for Control
+  # (this chart provides the secret)
+  postgresql:
+    dbs:
+      tenant:
+        connections: 21
+        secret: '{{ .Release.Name }}-tenant-postgres-password'
+      analyticsai:
+        connections: 21
+        secret: '{{ .Release.Name }}-analyticsai-postgres-password'
+      loop:
+        connections: 21
+        secret: '{{ .Release.Name }}-loop-postgres-password'
+      licensing:
+        connections: 21
+        secret: '{{ .Release.Name }}-licensing-postgres-password'
+      control:
+        connections: 21
+        secret: '{{ .Release.Name }}-control-postgres-password'
+      mcploop:
+        connections: 21
+        secret: '{{ .Release.Name }}-mcploop-postgres-password'
+
+#DevOps Deploy
+hcl-launch-server-prod:
+  platform:
+    oidc:
+      clientId: "devopsdeploy"
+      logoutPath: /tasks/LoginTasks/logout #Fixed value
+    api:
+      oidc:
+        clientId: "api:deploy"
+    mcp:
+      oidc:
+        clientId: "mcp:deploy"
+        clientSecret: '{{ .Release.Name }}-hcl-devops-platform-deploymcp-oauth'
+  ingress:
+    path: "/deploy"
+  license:
+    accept: true
+  database:
+    createDatabase: true
+    name: ucdtest
+    username: ucduser
+  secureConnections:
+    # Do TLS termination at the Route/Ingress
+    required: false
+  agent:
+    enabled: true
+  appDataVolume:
+    accessMode: "ReadWriteMany"
+
+# Devops Deploy Agent
+hcl-launch-agent-prod:
+  license:
+    accept: true
+  confVolume:
+    accessMode: "ReadWriteMany"
+
+## DevOps Plan
+hcl-devopsplan-prod:
+  otel:
+    sidecar:
+      enabled: false
+  platform:
+    oidc:
+      clientId: "devopsplan"
+      # If changing serviceClientId below, be sure to update global.clients.planService.clientId to match
+      serviceClientId: "devopsplan-service"
+      clientSecret: '{{ .Release.Name }}-hcl-devops-platform-devopsplan-oauth'
+      clientRoles: view-users|query-users devopsplan|ROLE_ADMIN|ROLE_USER|ROLE_SYSTEM
+      logoutPath: /#/ccmweb/logoff
+    api:
+      oidc:
+        clientId: "api:plan"
+        scopeNames: "api:plan:all"
+      server:
+        audiences: "api:plan"
+        scopeNames: "api:plan:all"
+    mcp:
+      oidc:
+        clientId: "mcp:plan"
+        scopeNames: "mcp:plan:all"
+        clientSecret: '{{ .Release.Name }}-hcl-devops-platform-planmcp-oauth'
+    opensearch:
+      oidc:
+        clientId: opensearch
+        clientSecret: '{{ .Release.Name }}-hcl-devops-platform-opensearch-oauth'
+        rolesClaim: "roles"
+        teamspacesClaim: "teamspaces"
+        entitlementsClaim: "entitlements"
+        enableIDToken: true
+  keycloak:
+    realmName: "devops-automation"
+    username: "keycloak"
+    authServerPath: /auth
+  keycloaksrv:
+    enabled: false
+  ingress:
+    path: /plan
+    type: mapping
+    cert:
+      selfSigned: false
+  dashboards:
+    basePath: "/opensearch-dashboards"
+
+  llama:
+    enabled: false
+
+  nameOverride: "hcl-devopsplan-prod"
+
+  ## Control (subchart of Plan)
+  control:
+    enabled: true
+    mcp:
+      enabled: true
+      platform:
+        oidc:
+          # We use the clientId as both the OIDC client and as an audience
+          clientId: "mcp:control"
+          scopeNames: "mcp:control:all"
+          clientSecret: '{{ .Release.Name }}-hcl-devops-platform-control-mcp-oauth'
+          clientRoles: mcp:control|ROLE_ADMIN|ROLE_USER|ROLE_SYSTEM
+          rolesClaim: "roles"
+    ingress:
+      path: '/control'
+    existingPostgresqlPassword: ''
+    platform:
+      # webhook_allowed_host_list: "host1,host2,ipaddr1,ipaddr2"
+      oidc:
+        clientId: control
+        clientSecret: '{{ .Release.Name }}-hcl-devops-platform-control-oauth'
+        logoutPath: /user/logout #Fixed value
+      api:
+        oidc:
+          # MCP server uses the clientId as both the OIDC client and as an audience
+          clientId: api:control
+          scopeNames: "api:control:all"
+        server:
+          # API server accepts any one or more of these audiences and scopes
+          audiences: "api:control api:suite"
+          scopeNames: "api:control:all api:suite:all"
+    postgresql:
+      enabled: false # Use the DB configured above by hcl-devops
+      nameOverride: controldb
+    gitea:
+      oauth:
+      - name: 'DevOps Loop'
+        provider: 'openidConnect'
+        existingSecret: 'replaced during helm processing'
+        autoDiscoverUrl: 'also replaced during helm processing'
+        skipLocal2fa: true
+        adminGroup: ROLE_ADMIN
+        groupClaimName: groups
+        scopes: "openid microprofile-jwt"
+
+hcl-velocity:
+  license: "accept"
+  platform:
+    oidc:
+      clientId: devopsvelocity
+      clientSecret: '{{ .Release.Name }}-hcl-devops-platform-devopsvelocity-oauth'
+      logoutPath: /logout #Fixed value
+    api:
+      oidc:
+        clientId: "api:velocity"
+    mcp:
+      mode: Oauth
+      oidc:
+        clientId: "mcp:velocity"
+        clientSecret: '{{ .Release.Name }}-hcl-devops-platform-velocitymcp-oauth'
+  ingress:
+    path: /velocity
+    timeout: 60000
+  secrets:
+    database: mongodb-url-secret
+  imageRegistry:
+    velocityPath: /
+  disableCertValidation: false
+
+## DevOps Code
+hcl-devopscode:
+  platform:
+    oidc:
+      clientId: "devopscode"
+      # If changing serviceClientId below, be sure to update global.clients.codeService.clientId to match
+      serviceClientId: "devopscode-genie"
+      serviceClientSecret: '{{ .Release.Name }}-hcl-devops-platform-devopscode-genie-oauth'
+      clientRoles: realm-management|view-users|query-users|manage-users devopscode|ROLE_ADMIN|ROLE_USER|ROLE_SYSTEM
+      logoutPath: /logout
+    api:
+      oidc:
+        clientId: "api:code"
+        clientSecret: '{{ .Release.Name }}-hcl-devops-platform-devopscode-api-oauth'
+  ingress:
+    path: /code
+
+# DevOps Build
+hcl-devops-build:
+  platform:
+    oidc:
+      clientId: devopsbuild
+      clientSecret: '{{ .Release.Name }}-hcl-devops-platform-devopsbuild-oauth'
+      logoutpath: /logout
+    api:
+      oidc:
+        clientId: "api:build"
+    mcp:
+      oidc:
+        clientId: "mcp:build"
+        clientSecret: '{{ .Release.Name }}-hcl-devops-platform-buildmcp-oauth'
+  ingress:
+    path: /build
+
+# DevOps Model
+hcl-devops-model:
+  ingress:
+    path: /model
+
+# DevOps AppScan
+hcl-devops-appscan:
+  ingress:
+    path: /appscan
+
+# DevOps Harbor
+hcl-devops-harbor:
+  ingress:
+    path: /harbor
+
+# Harbor integration
+harbor:
+  enabled: false
+  serviceAccountName: ""
+
+  openshift:
+    enabled: false
+
+  externalURL: ""
+
+  expose:
+    type: clusterIP
+    tls:
+      enabled: false
+
+  database:
+    type: external
+    external:
+      host: "devops-loop-postgresql"
+      port: 5432
+      username: "postgres"
+      existingSecret: "harbor-db-secret"
+      passwordKey: "password"
+      coreDatabase: "harbor"
+      sourceSecret:
+        name: "devops-loop-postgresql"
+        passwordKey: "postgresql-password"
+
+  redis:
+    type: external
+    external:
+      addr: "devops-loop-valkey-primary:6379"
+      password: ""
+
+  core:
+    relativeurls: false
+  
+  jobservice:
+    podSecurityContext:
+      runAsUser: 10000
+      runAsGroup: 10000
+      fsGroup: 10000
+      fsGroupChangePolicy: "OnRootMismatch"
+
+    securityContext:
+      runAsUser: 10000
+      runAsGroup: 10000
+      allowPrivilegeEscalation: false
+
+    initContainers:
+      - name: jobservice-permissions
+        image: busybox
+        command:
+          - sh
+          - -c
+          - |
+            mkdir -p /var/log/jobs
+            chown -R 10000:10000 /var/log/jobs
+            chmod -R 775 /var/log/jobs
+        securityContext:
+          runAsUser: 0
+        volumeMounts:
+          - name: job-logs
+            mountPath: /var/log/jobs    
+      
+  bootstrap:
+    enabled: true
+    mode: external
+
+  oidc:
+    enabled: true
+    clientId: "harbor"
+    adminGroup: harbor-admins
+
+  security:
+    autoScanOnPush: true
+    vulnerabilityPolicy:
+      enabled: true
+      severity: "critical"
+      preventPull: false
+
+  trivy:
+    enabled: true
+    persistence:
+      enabled: true
+      size: 5Gi
+      storageClass: ""
+      accessMode: ReadWriteMany
+
+    podSecurityContext:
+      runAsUser: 10000
+      runAsGroup: 10000
+      fsGroup: 10000
+      fsGroupChangePolicy: "OnRootMismatch"
+
+    securityContext:
+      runAsUser: 10000
+      runAsGroup: 10000
+      allowPrivilegeEscalation: false
+
+    initContainers:
+      - name: trivy-cache-permissions
+        image: busybox
+        command:
+          - sh
+          - -c
+          - |
+            mkdir -p /home/scanner/.cache/trivy
+            mkdir -p /home/scanner/.cache/reports
+            chown -R 10000:10000 /home/scanner/.cache
+            chmod -R 775 /home/scanner/.cache
+        securityContext:
+          runAsUser: 0
+        volumeMounts:
+          - name: data
+            mountPath: /home/scanner/.cache
+
+    externalRedis:
+      enabled: true
+      host: "devops-loop-valkey-primary"
+      port: 6379
+      password: ""
+
+    extraEnv:
+      - name: SCANNER_TRIVY_CACHE_DIR
+        value: "/home/scanner/.cache/trivy"
+      - name: SCANNER_TRIVY_REPORTS_DIR
+        value: "/home/scanner/.cache/reports"
+
+  persistence:
+    imageChartStorage:
+      type: s3
+      disableredirect: true
+      s3:
+        region: ""
+        bucket: ""
+        accesskey: ""
+        secretkey: ""
+        regionendpoint: ""
+        secure: true
+        v4auth: true
+        rootdirectory: ""
+
+  imagePullSecrets:
+    - name: ibm-entitlement-key
+    
+## Observability Configuration (subchart: charts/observability)
+## This section is only used when global.observability.enabled: true
+observability:
+  # Toggle OpenSearch ingestion (Data Prepper + opensearch exporters).
+  # At least one non-OpenSearch exporter (e.g. debug, file) must remain enabled
+  # per pipeline when this toggle is off, otherwise the Collector will crash-loop.
+  monitoring:
+    opensearch:
+      enabled: true
+
+  blackbox:
+    persistence:
+      storageClassName: ""
+      accessMode: ReadWriteOnce
+      size: 5Gi
+
+  # Scheduled diagnostic archival — archives rotated OTLP files and purges old bundles.
+  # Only active when global.observability.blackbox is enabled with persistence.
+  archival:
+    schedule: "0 */6 * * *"       # Cron expression — default: every 6 hours
+    fileAgeMinutes: 360            # Archive rotated files older than this (minutes)
+    retentionDays: 7               # Delete bundles older than this (days)
+    image:
+      registry: ""               # Leave empty for Docker Hub; set for air-gapped mirrors
+      repository: alpine
+      tag: "3.20"
+      pullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 200m
+        memory: 128Mi
+
+    # S3 offloading — automatically upload diagnostic bundles to an S3-compatible bucket.
+    # Only active when archival is active (blackbox enabled with persistence).
+    s3:
+      # Enable automatic upload of diagnostic bundles to S3.
+      enabled: false
+      # Container image for S3 upload.
+      image:
+        registry: ""           # Leave empty for Docker Hub; set for air-gapped mirrors
+        repository: amazon/aws-cli
+        tag: "2.15.57"
+        pullPolicy: IfNotPresent
+      # S3 bucket name (required when enabled).
+      bucket: ""
+      # AWS region (required for AWS S3; ignored for some S3-compatible stores).
+      region: ""
+      # S3 key prefix (path inside the bucket). Bundles land at <prefix>/bundles/.
+      prefix: "otel-diagnostics"
+      # Custom S3 endpoint URL for S3-compatible stores (MinIO, IBM COS).
+      # Leave empty for standard AWS S3.
+      endpointUrl: ""
+      # Name of an existing Kubernetes Secret containing S3 credentials.
+      # Required keys in the secret:
+      #   AWS_ACCESS_KEY_ID
+      #   AWS_SECRET_ACCESS_KEY
+      existingSecret: ""
+
+  # OpenSearch connection (auto-configured to use hcl-devopsplan-prod's OpenSearch)
+  opensearch:
+    # Leave empty to auto-detect: {{ .Release.Name }}-hcl-devopsplan-prod-opensearch
+    host: ""
+    port: 9200
+    protocol: https
+    # Use existing secret for credentials
+    existingSecret: "" # Will auto-detect: {{ .Release.Name }}-hcl-devopsplan-prod-opensearch
+    usernameKey: "opensearch-username"
+    passwordKey: "opensearch-password"
+
+  # Data Prepper - OpenSearch native telemetry processor
+  dataPrepper:
+    enabled: true
+    replicaCount: 1
+    ports:
+      otlp: 21890
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        cpu: 2
+        memory: 2Gi
+
+  # OpenTelemetry Collector - Unified telemetry collection (DaemonSet on all nodes)
+  otelCollector:
+    enabled: true
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 1
+        memory: 1Gi
+    receivers:
+      filelog:
+        enabled: false # Enable to collect container stdout/stderr from /var/log/pods
+      prometheus:
+        enabled: true # Scrape Prometheus metrics from annotated pods
+      kubeletstats:
+        enabled: true # Collect node and pod metrics
+      hostMetrics:
+        enabled: true # Collect host-level metrics
+    logFilters:
+      namespace: "" # Empty = use release namespace, or specify like "devops-loop"
+      pod: "*"
+
+    # Declarative exporter toggles. Only `enabled: true` entries are rendered
+    # into the collector config. Reference exporters by key in pipelines below.
+    exporters:
+      dataprepper:
+        enabled: true
+        name: otlp/dataprepper
+        config:
+          endpoint: '{{ .Release.Name }}-observability-data-prepper:21890'
+          tls:
+            insecure: true
+      debug:
+        enabled: true
+        name: debug
+        config:
+          verbosity: detailed
+      # Direct OpenSearch exporter (bypasses Data Prepper)
+      opensearch:
+        enabled: false
+        name: opensearch
+        config:
+          http:
+            endpoint: 'https://{{ .Release.Name }}-hcl-devopsplan-prod-opensearch:9200'
+            tls:
+              insecure_skip_verify: true  # Safe for in-cluster; OpenSearch uses self-signed certs
+            auth:
+              authenticator: basicauth/opensearch
+          dataset: otel
+          namespace: devops
+      file:
+        enabled: false
+        name: file/blackbox
+        config:
+          path: /var/lib/otel/archive/otel-output.json
+          rotation:
+            max_megabytes: 100
+            max_backups: 5
+          format: json
+      # Generic external OTLP endpoint (e.g. SaaS APM, second collector)
+      otlp:
+        enabled: false
+        name: otlp/external
+        config:
+          endpoint: ""
+          tls:
+            insecure: false
+      # S3 streaming exporter
+      awss3:
+        enabled: false
+        name: awss3
+        config:
+          s3uploader:
+            region: ""
+            s3_bucket: ""
+            s3_prefix: otel
+            s3_partition: minute
+          marshaler: otlp_json
+        # Name of an existing Kubernetes Secret containing AWS_ACCESS_KEY_ID
+        # and AWS_SECRET_ACCESS_KEY. Required when awss3 is enabled.
+        existingSecret: ""
+
+    # Per-signal pipeline wiring. Lists the exporter KEYS (above) to fan out
+    # to. Receivers/processors are inherited from the subchart defaults.
+    pipelines:
+      traces:
+        exporters: [dataprepper, debug]
+      metrics:
+        exporters: [dataprepper, debug]
+      logs:
+        exporters: [dataprepper, debug]
+
+  serviceAccount:
+    create: true
+  rbac:
+    create: true
+  # Prometheus metrics scraping
+  prometheus:
+    enabled: true
+  # Kubelet metrics (pod/node/container stats)
+  kubeletstats:
+    enabled: true
+    collectionInterval: 30s
+  # Host metrics (CPU, memory, disk, network)
+  hostMetrics:
+    enabled: true

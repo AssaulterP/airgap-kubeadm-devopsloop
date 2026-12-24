@@ -1,0 +1,22 @@
+{{- if include "testhub.rabbitmq.enabled" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/instance: '{{ .Release.Name }}'
+    app.kubernetes.io/managed-by: '{{ .Release.Service }}'
+    app.kubernetes.io/name: rabbitmq
+    app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+    app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+    helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+  name: '{{ .Release.Name }}-rabbitmq'
+data:
+  enabled_plugins: |
+    [rabbitmq_management, rabbitmq_management_agent, rabbitmq_web_dispatch].
+  rabbitmq.conf: |
+    deprecated_features.permit.queue_master_locator = true
+    queue_leader_locator = balanced
+    log.connection.level = warning
+    vm_memory_high_watermark.absolute = {{ include "testhub.rabbitmq.memoryHighWatermark" .Values.rabbitmq.resources.limits.memory }}
+    total_memory_available_override_value = {{ .Values.rabbitmq.resources.limits.memory }}B
+{{- end }}

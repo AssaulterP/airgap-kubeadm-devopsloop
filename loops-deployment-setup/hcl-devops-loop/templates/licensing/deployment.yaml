@@ -1,0 +1,205 @@
+{{- include "devops-platform.checkRequiredValues" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "licensing" "context" .) }}
+  labels:
+      {{- include "devops-platform.labels" (dict "componentName" "licensing" "context" .) | nindent 6 }}
+spec:
+  replicas: {{ .Values.licensing.replicaCount | default 1 }}
+  selector:
+    matchLabels:
+      {{- include "devops-platform.selectorLabels" (dict "componentName" "licensing" "context" .) | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/keycloak-scripts: {{ include (print $.Template.BasePath "/keycloak-init/configmap-keycloak-init-sh.yaml") . | sha256sum }}
+      {{- with (mergeOverwrite (deepCopy .Values.platform.deploymentAnnotations) .Values.licensing.deploymentAnnotations) }}
+        {{- range $key, $value := . }}
+        {{ $key }}: {{ $value | quote }}
+        {{- end }}
+      {{- end }}
+      labels:
+        {{- include "devops-platform.labels" (dict "componentName" "licensing" "context" .) | nindent 8 }}
+        {{- with (mergeOverwrite (deepCopy .Values.platform.podLabels) .Values.licensing.podLabels) }}
+          {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "devops-platform.serviceAccountName" (dict "componentName" "licensing" "context" .) }} 
+      {{- with (mergeOverwrite (deepCopy .Values.platform.podAnnotations) .Values.licensing.podAnnotations) }}
+      annotations:
+        {{- range $key, $value := . }}
+        {{ $key }}: {{ $value | quote }}
+        {{- end }}
+      {{- end }}
+      securityContext:
+        {{- with .Values.licensing.podSecurityContext | default .Values.platform.podSecurityContext }}
+          {{- toYaml . | nindent 8 }}
+        {{- end }}
+      initContainers:
+{{- $image := include "devops-platform.image" (dict "componentName" "licensing" "context" .) -}}
+{{- template "devops-platform.initContainers.trust-store" (merge (dict "image" $image) . ) -}}
+{{- template "devops-platform.initContainers.pg-isready" (merge (dict "dbName" "licensing") .) }}
+{{- template "devops-platform.initContainers.liquibase-update" (merge (dict "svc" "licensing" "dbName" "licensing" "image" (include "devops-platform.image" (dict "componentName" "licensing" "context" .))) .) }}
+{{ include "devops-platform.initContainers.keycloak-add-realm-roles-groups" . | nindent 6 }}
+      - name: keycloak-licensing-client-create
+        command:
+        - sh
+        - -ec
+        - |
+          ./wait.sh $KEYCLOAK_URL/realms/$REALM_NAME/
+          ./client-create.sh
+        env:
+{{ include "devops-platform.container.keycloak-init-sh-env" . | nindent 10 }}
+          - name: TOKEN_EXCHANGE_CLIENT_ID
+            value: {{ index .Values "licensing" "platform" "api" "clientId" }}
+          - name : TOKEN_EXCHANGE_CLIENT_SECRET
+            valueFrom:
+              secretKeyRef:
+                key: oauth-client-secret
+                name: '{{ tpl (index .Values "licensing" "platform" "api" "clientSecret") . }}'
+          - name: BASE_URL
+            value: 'https://{{ .Values.global.domain }}{{ .Values.global.platform.path }}'
+          - name: FRONT_CHANNEL_LOGOUT_URL
+            value: 'https://{{ .Values.global.domain }}{{ .Values.global.platform.path }}{{ .Values.platform.oidc.logoutPath }}'
+          - name: CLIENT_ID
+            value: {{ index .Values "licensing" "platform" "oidc" "clientId" }}
+          - name: ROLE_MAPPINGS
+            value: {{ index .Values "licensing" "platform" "oidc" "clientRoles" }}
+          - name: DIRECT_ACCESS_GRANTS
+            value: 'true'
+          - name: AUTHORIZATION_SERVICES
+            value: 'true'
+          - name: STANDARD_FLOW
+            value: 'false'
+          - name: STANDARD_TOKEN_EXCHANGE
+            value: 'true'
+          - name: CLIENT_SECRET
+            valueFrom:
+              secretKeyRef:
+                key: oauth-client-secret
+                name: '{{ tpl (index .Values "licensing" "platform" "oidc" "clientSecret") . }}'
+{{ include "devops-platform.container.keycloak-init-sh-trailer" . | nindent 8 }}
+{{- if .Values.global.privateCaBundleSecretName }}
+{{ include "devops-platform.initContainers.update-ca-trust" (merge (dict "image" $image) . ) | nindent 6 }}
+{{- end }}
+{{- "\n" }}{{- "containers:" | nindent 6 }}
+        - name: {{ .Values.licensing.name }}
+          {{- with .Values.licensing.securityContext | default .Values.platform.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          image: {{ include "devops-platform.image" (dict "componentName" "licensing" "context" .) }}
+          imagePullPolicy: {{ .Values.licensing.imagePullPolicy | default .Values.platform.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.licensing.service.port | default 8080}}
+              protocol: TCP
+          env:
+{{- template "devops-platform.container.product-env" . }}
+            - name: BASE_URL_KEYCLOAK
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devopsplan-prod" "keycloak" "authServerPath" }}'
+            - name: CLIENT_ID
+              value: {{ index .Values "licensing" "platform" "oidc" "clientId" }}
+            - name: CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: oauth-client-secret
+                  name: '{{ tpl (index .Values "licensing" "platform" "oidc" "clientSecret") . }}'
+            - name: BASE_NAME
+              value: {{ .Values.global.platform.path | quote }}
+            - name: REALM_NAME
+              value: {{ index .Values "hcl-devops" "keycloak" "realm" }}
+            - name: SPRING_PROFILES_ACTIVE
+              value: {{ .Values.licensing.profile | default "prod" }}
+{{- if eq (include "otel.enabled" .) "true" }}
+{{- include "otel.env-vars" . | nindent 12 }}
+{{- end }}
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: postgresql-password
+                  name: '{{ include "devops-platform.componentFullname" (dict "componentName" "licensing" "context" .) }}'
+            - name: SPRING_APPLICATION_JSON
+              value: |
+                {
+                  "server": {
+                    "servlet": {
+                      "context-path" : "{{ .Values.licensing.ingress.path }}"
+                    },
+                    "max-http-request-header-size": "32KB"
+                  },
+                  "spring": {
+                    "datasource": {
+                      "url": "jdbc:postgresql://{{ include "devops-platform.postgresql.hostname" . }}:{{ include "devops-platform.postgresql.port" . }}/licensing{{ include "devops-platform.postgresql.jdbcTrailer" . }}",
+                      "username": "licensing"
+                    },
+                    "security": {
+                      "oauth2": {
+                        "resourceserver": {
+                          "jwt": {
+                            "jwk-set-uri": "https://{{ .Values.global.domain }}{{ .Values.global.platform.oidc.jwksPath }}"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+            - name: NEXUS_LICENSING_VENDOR
+              value: {{ default .Values.global.platform.brand .Values.licensing.vendor }}
+            - name: NEXUS_LICENSING_LICENSE_SERVER_URL
+              value: {{ ternary (.Values.global.hclLicensingURL | quote) (.Values.global.rationalLicenseKeyServer | quote) (eq .Values.global.platform.brand "HCL") }}
+            {{- if .Values.global.hclLicensingID }}
+            - name: NEXUS_LICENSING_LICENSE_SERVER_ID
+              value: {{ .Values.global.hclLicensingID | quote }}
+            {{- end }}
+          {{- with .Values.licensing.livenessProbe | default .Values.platform.livenessProbe }}
+          {{- if .enabled }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- end }}
+          {{- with (.Values.licensing.readinessProbe) | default .Values.platform.readinessProbe }}
+          {{- if .enabled }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.licensing.resources | nindent 12 }}
+{{- "volumeMounts:" | nindent 10 }}
+{{- template "devops-platform.volumeMounts.trust-store" $ }}
+{{- include "devops-platform.volumeMounts.update-ca-trust" . | nindent 10 }}
+{{- if eq (include "otel.enabled" .) "true" }}
+{{- include "otel.sidecar.conditional" . | nindent 8 }}
+{{- end }}
+
+      {{- with .Values.licensing.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.licensing.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.licensing.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      volumes:
+{{- template "devops-platform.volumes.tmp-volume" $ }}
+{{- template "devops-platform.volumes.keycloak-init-sh" $ }}
+{{- template "devops-platform.volumes.trust-store" $ }}
+{{- if index .Values "hcl-devops" "postgresql" "external" }}
+        - name: pg-ca-bundle
+          configMap:
+            name: '{{ .Release.Name }}-trust-ca-bundle'
+{{- end }}
+{{- include "devops-platform.volumes.update-ca-trust" . | nindent 6 }}
+{{- if eq (include "otel.enabled" .) "true" }}
+{{- include "otel.sidecar.volume" (dict "serviceName" "licensing" "context" .) | nindent 8 }}
+{{- end }}

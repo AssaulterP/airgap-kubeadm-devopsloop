@@ -1,0 +1,99 @@
+{{- if and .Values.enabled .Values.dataPrepper.enabled -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "observability.fullname" . }}-data-prepper
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+    app.kubernetes.io/component: data-prepper
+data:
+  pipelines.yaml: |
+    # Unified entry pipeline - receives ALL telemetry on single port
+    otel-pipeline:
+      source:
+        otlp:
+          ssl: false
+          port: {{ .Values.dataPrepper.ports.otlp }}
+      route:
+        - traces:  'getEventType() == "TRACE"'
+        - metrics: 'getEventType() == "METRIC"'
+        - logs:    'getEventType() == "LOG"'
+      sink:
+        - pipeline:
+            name: "trace-pipeline"
+            routes:
+              - traces
+        - pipeline:
+            name: "service-map-pipeline"
+            routes:
+              - traces
+        - pipeline:
+            name: "metrics-pipeline"
+            routes:
+              - metrics
+        - pipeline:
+            name: "logs-pipeline"
+            routes:
+              - logs
+ 
+    trace-pipeline:
+      source:
+        pipeline:
+          name: "otel-pipeline"
+      processor:
+        - otel_traces: {}
+      sink:
+        - opensearch:
+            hosts:
+              - "{{ include "observability.opensearchUrl" . }}"
+            username: "${OPENSEARCH_USERNAME}"
+            password: "${OPENSEARCH_PASSWORD}"
+            insecure: true
+            index_type: trace-analytics-raw
+  
+    service-map-pipeline:
+      source:
+        pipeline:
+          name: "otel-pipeline"
+      processor:
+        - service_map:
+      sink:
+        - opensearch:
+            hosts:
+              - "{{ include "observability.opensearchUrl" . }}"
+            username: "${OPENSEARCH_USERNAME}"
+            password: "${OPENSEARCH_PASSWORD}"
+            insecure: true
+            index_type: trace-analytics-service-map
+  
+    metrics-pipeline:
+      source:
+        pipeline:
+          name: "otel-pipeline"
+      sink:
+        - opensearch:
+            hosts:
+              - "{{ include "observability.opensearchUrl" . }}"
+            username: "${OPENSEARCH_USERNAME}"
+            password: "${OPENSEARCH_PASSWORD}"
+            insecure: true
+            index: ss4o_metrics-otel-%{yyyy.MM.dd}
+  
+    logs-pipeline:
+      source:
+        pipeline:
+          name: "otel-pipeline"
+      sink:
+        - opensearch:
+            hosts:
+              - "{{ include "observability.opensearchUrl" . }}"
+            username: "${OPENSEARCH_USERNAME}"
+            password: "${OPENSEARCH_PASSWORD}"
+            insecure: true
+            index: ss4o_logs-%{yyyy.MM.dd}
+            bulk_size: 4
+
+  data-prepper-config.yaml: |
+    ssl: false
+{{- end }}

@@ -1,0 +1,54 @@
+{{- if and (not ((.Values.global).platform).enabled) .Values.externalKeycloak.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: accelerate-opensearch-dashboards-config
+  labels:
+    {{- include "acc.labels" . | nindent 4 }}
+data:
+  opensearch_dashboards.yml: |
+    server.host: '0.0.0.0'
+    server.port: 5601
+    server.basePath: '/opensearch-dashboards'
+    server.rewriteBasePath: true
+    server.ssl.enabled: false
+
+    # Use env var from deployment
+    opensearch.username: '${OPENSEARCH_INTERNAL_USER_USERNAME}'
+    opensearch.password: '${OPENSEARCH_INTERNAL_USER_PASSWORD}'
+
+    opensearch.hosts: ['https://{{.Values.opensearch.masterService}}:9200']
+    opensearch.ssl.verificationMode: none
+    opensearch.requestHeadersWhitelist: [authorization, securitytenant]
+
+    # Enable multi-tenancy
+    opensearch_security.multitenancy.enabled: true
+    opensearch_security.multitenancy.tenants.enable_global: true
+    opensearch_security.multitenancy.tenants.enable_private: true
+    opensearch_security.multitenancy.tenants.preferred: [Private, Global]
+    opensearch_security.readonly_mode.roles: [kibana_read_only]
+
+    # Use this setting if you are running opensearch-dashboards without https
+    # workspace.enabled: true
+    # uiSettings:
+    #   overrides:
+    #     "home:useNewHomePage": true
+
+    # Cookie security settings
+    opensearch_security.cookie.secure: true
+    opensearch_security.cookie.isSameSite: "None"
+    opensearch_security.cookie.ttl: 3600000
+
+    server.customResponseHeaders:
+      X-Frame-Options: 'SAMEORIGIN'
+      Content-Security-Policy: "frame-ancestors 'self' https://{{ .Values.url.domain }} {{ regexReplaceAll `\/realms\/[^ ]*` .Values.externalKeycloak.url "" }}; default-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data:; script-src 'self' 'unsafe-eval' 'unsafe-inline' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://{{.Values.opensearch.masterService}}:9200 ws: wss:;"
+
+    #OpenID authentication - keycloak
+    opensearch_security.auth.type: "openid"
+    opensearch_security.openid.connect_url: "{{ .Values.externalKeycloak.url }}/.well-known/openid-configuration"
+    opensearch_security.openid.client_id: "opensearch"
+    opensearch_security.openid.base_redirect_url: "https://{{ .Values.url.domain }}/opensearch-dashboards/"
+    opensearch_security.openid.scope: "openid profile email"
+    opensearch_security.openid.verify_hostnames: false
+    opensearch_security.openid.client_secret: '${OPENSEARCH_OIDC_CLIENT_SECRET}'
+{{- end }}

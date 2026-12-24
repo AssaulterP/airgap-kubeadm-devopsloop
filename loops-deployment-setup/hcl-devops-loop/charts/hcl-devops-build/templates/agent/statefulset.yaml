@@ -1,0 +1,64 @@
+{{- if .Values.agent.enabled }}
+{{- $imageSpec := include "{{ .Chart.Name }}.imageSpec.agent.build" . | trim -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Values.agent.service.name }}
+  labels:
+{{ include "hcl-devops-build.labels" . | indent 4 }}
+spec:
+  serviceName: {{ .Values.agent.service.name }}-headless
+  replicas: {{ .Values.agent.replicaCount }}
+  selector:
+    matchLabels:
+      app: {{ .Values.agent.service.name }}
+      app.kubernetes.io/instance: "{{ .Release.Name }}"
+  template:
+    metadata:
+      labels:
+        app: {{ .Values.agent.service.name }}
+        app.kubernetes.io/instance: "{{ .Release.Name }}"
+    spec:
+      {{- include "devopsbuild.securityContext" . | nindent 6 }}
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ .Values.agent.service.name }}
+          image: {{ $imageSpec | quote }}
+          {{- include "devopsbuild.containerSecurityContext" . | nindent 10 }}
+          imagePullPolicy: {{ .Values.agent.image.pullPolicy }}
+          {{- if not (.Capabilities.APIVersions.Has "security.openshift.io/v1") }}
+          command:
+            - /bin/bash
+            - -c
+            - |
+              chmod u+x /devops_build_agent_entrypoint.sh
+              exec /devops_build_agent_entrypoint.sh
+          {{- end }}
+          volumeMounts:
+            - name: build-agent-conf
+              mountPath: /opt/devops-build-agent/conf
+          env:
+            - name: REMOTE_HOST_URL
+              value: "{{ .Values.agent.env.REMOTE_HOST_URL }}"
+            - name: REMOTE_HOST_PORT
+              value: "{{ .Values.agent.env.REMOTE_HOST_PORT }}"
+            - name: AGENT_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+  volumeClaimTemplates:
+  - metadata:
+      name: build-agent-conf
+    spec:
+      {{- if $rwoStorageClass := index .Values "global" "persistence" "rwoStorageClass" | default "" }}
+      storageClassName: {{ $rwoStorageClass | quote }}
+      {{- end }}
+      accessModes:
+      - {{ .Values.volumes.accessMode | default "ReadWriteOnce" }}
+      resources:
+        requests:
+          storage: {{ .Values.volumes.conf.storage | default "100Mi" }}
+{{- end }}

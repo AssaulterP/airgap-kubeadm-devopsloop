@@ -1,0 +1,102 @@
+{{- if and .Values.harbor.enabled .Values.harbor.oidc.enabled }}
+
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+  labels:
+    app.kubernetes.io/instance: '{{ .Release.Name }}'
+    app.kubernetes.io/managed-by: '{{ .Release.Service }}'
+    app.kubernetes.io/name: harbor-keycloak-init
+    app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+    app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+    helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+  name: '{{ .Release.Name }}-harbor-keycloak-init{{ .Release.Revision }}'
+
+spec:
+  ttlSecondsAfterFinished: 3600
+  backoffLimit: 10
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: '{{ .Release.Name }}'
+        app.kubernetes.io/managed-by: '{{ .Release.Service }}'
+        app.kubernetes.io/name: harbor-keycloak-init
+        app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+        app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+        helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+    spec:
+{{- if .Values.harbor.openshift.enabled }}
+      serviceAccountName: {{ required "harbor.serviceAccountName is required when harbor.openshift.enabled=true" .Values.harbor.serviceAccountName | quote }}
+      automountServiceAccountToken: false
+{{- end }}
+      restartPolicy: OnFailure
+{{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+{{ toYaml . | nindent 8 }}
+{{- end }}
+      containers:
+        - name: main
+          image: {{ include "devops-platform.image" (dict "componentName" "init" "context" .) }}
+          command:
+            - sh
+            - -ec
+            - |
+              /usr/local/bin/wait.sh $KEYCLOAK_URL/realms/$REALM_NAME/
+              /usr/local/bin/harbor-oidc-init.sh
+
+          env:
+{{ include "devops-platform.container.keycloak-init-sh-env" $ | nindent 12 }}
+
+            - name: HARBOR_OIDC_ENDPOINT
+              value: "https://{{ .Values.global.domain }}/auth/realms/devops-automation"
+
+            - name: HARBOR_OIDC_ADMIN_GROUP
+              value: {{ .Values.harbor.oidc.adminGroup | quote }}  
+            
+            - name: HARBOR_URL
+              value: {{ required "harbor.externalURL is required when harbor.oidc.enabled=true" .Values.harbor.externalURL | quote }}
+
+            - name: HARBOR_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: harbor-oidc-client-secret
+                  key: clientSecret
+
+            - name: HARBOR_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-harbor-core
+                  key: HARBOR_ADMIN_PASSWORD
+
+          volumeMounts:
+            - name: keycloak-sh
+              mountPath: /usr/local/bin
+
+            - name: tmp
+              mountPath: /tmp
+
+            - name: trust-store
+              mountPath: /trust-store
+
+{{ if or (.Values.global.privateCaBundleSecretName) (index .Values "hcl-devops" "ingress" "cert" "selfSigned") }}
+            - name: ingress
+              mountPath: /usr/share/pki/ingress
+{{ end }}
+
+      volumes:
+        - name: keycloak-sh
+          configMap:
+            name: {{ include "devops-platform.componentFullname" (dict "componentName" "harbor-keycloak-init-sh" "context" .) }}
+            defaultMode: 0755
+
+        - name: tmp
+          emptyDir: {}
+
+{{- template "devops-platform.volumes.trust-store" $ }}
+
+{{- end }}

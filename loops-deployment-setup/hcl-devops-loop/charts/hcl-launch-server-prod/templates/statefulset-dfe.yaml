@@ -1,0 +1,352 @@
+{{- include "sch.config.init" (list . "hcl-launch-server.sch.chart.config.values") -}}
+{{- $imageSpec := include "{{ .Chart.Name }}.imageSpec" . | trim -}}
+{{- $extLibCm := include "{{ .Chart.Name }}.extLibConfigName" . | trim -}}
+{{- $fullName := include "sch.names.fullName" (list .) -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fullName }}-dfe
+  {{- if .Values.statefulset.dfeAnnotations }}
+  annotations:
+    {{- range $key, $value := .Values.statefulset.dfeAnnotations }}
+    {{ $key }}: {{ $value | quote }}
+    {{- end }}
+  {{- end }}
+  labels:
+{{ include "sch.metadata.labels.standard" (list . "dfe") | indent 4 }}
+spec:
+  serviceName: {{ $fullName }}-dfe
+  replicas: {{ .Values.replicas.dfe }}
+  selector:
+    matchLabels:
+{{ include "sch.metadata.labels.standard" (list . "dfe") | indent 6 }}
+  template:
+    metadata:
+      labels:
+{{ include "sch.metadata.labels.standard" (list . "dfe") | indent 8 }}
+        ucdcomp: {{ .Release.Name }}-server-dfe
+    spec:
+      serviceAccountName: {{ $fullName }}
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+{{- if not (.Capabilities.APIVersions.Has "security.openshift.io/v1") }}
+        runAsUser: 1001
+        fsGroup: {{ .Values.persistence.fsGroup }}
+{{- end }}
+      affinity:
+      {{- include "sch.affinity.nodeAffinity" (list .) | indent 8 }}
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchExpressions:
+              - key: ucdcomp
+                operator: In
+                values:
+                - {{ .Release.Name }}-server
+            topologyKey: "kubernetes.io/hostname"
+{{- if .Values.statefulset.topologySpreadConstraints.enabled }}
+      topologySpreadConstraints:
+      - maxSkew: {{ .Values.statefulset.topologySpreadConstraints.maxSkew }}
+        topologyKey: {{ .Values.statefulset.topologySpreadConstraints.topologyKey }}
+        whenUnsatisfiable: {{ .Values.statefulset.topologySpreadConstraints.whenUnsatisfiable }}
+        labelSelector:
+          matchLabels:
+{{ include "sch.metadata.labels.standard" (list . "dfe") | indent 12 }}
+{{- end }}
+      initContainers:
+      - name: init
+        image: {{ $imageSpec | quote }}
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        securityContext:
+          privileged: false
+          readOnlyRootFilesystem: false
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        command: ["/usr/local/bin/init.sh"]
+        env:
+          - name: UCD_PLATFORM_ENABLED
+            value: {{ ((.Values.global).platform).enabled | quote }}
+          {{- if and (eq (((.Values.global).platform).enabled) (true)) (.Values.global.hclCertSecretName) }}
+          {{- $caCert := index (lookup "v1" "Secret" .Release.Namespace .Values.global.hclCertSecretName).data "ca.crt" -}}
+          {{- if $caCert }}
+          - name: DEVOPS_LOOP_SELFSIGNED_CACERT
+            value: {{ $caCert | b64dec | quote }}
+          {{- end }}
+          {{- end }}
+          {{- if .Values.global.privateCaBundleSecretName }}
+          {{- $privateCaCert := index (lookup "v1" "Secret" .Release.Namespace .Values.global.privateCaBundleSecretName).data "ca.crt" -}}
+          {{- if $privateCaCert }}
+          - name: DEVOPS_CACERT
+            value: {{ $privateCaCert | b64dec | quote }}
+          {{- end }}
+          {{- end }}
+          - name: DB_NAME
+            value: {{ .Values.database.name }}
+          - name: DB_USER
+            value: {{ .Values.database.username }}
+          - name: DB_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                {{- if .Values.secret.name }}
+                name: {{ .Values.secret.name }}
+                {{- else }}
+                name: {{ .Release.Name }}-secrets
+                {{- end }}
+                key: dbpassword
+          - name: DB_TCP_PORT
+            {{- if eq (.Values.database.createDatabase) (true) }}
+            value: "3306"
+            {{- else }}
+            value: {{ .Values.database.port | quote }}
+            {{- end }}
+          - name: DB_TCP_URL
+            {{- if eq (.Values.database.createDatabase) (true) }}
+            value: {{ $fullName }}-mysql.{{ .Release.Namespace }}.svc.cluster.local
+            {{- else }}
+            value: {{ .Values.database.hostname}}
+            {{- end }}
+          - name: DB_TYPE
+            {{- if eq (.Values.database.createDatabase) (true) }}
+            value: "mysql"
+            {{- else }}
+            value: {{ .Values.database.type}}
+            {{- end }}
+          - name: DB_JDBC_CONN_URL
+            value: {{ .Values.database.jdbcConnUrl}}
+          - name: UCD_INIT_PASSWD
+            valueFrom:
+              secretKeyRef:
+                {{- if .Values.secret.name }}
+                name: {{ .Values.secret.name }}
+                {{- else }}
+                name: {{ .Release.Name }}-secrets
+                {{- end }}
+                key: initpassword
+          - name: SECURE
+            {{- if .Values.secureConnections.required }}
+            value: "Y"
+            {{- else }}
+            value: "N"
+            {{- end }}
+          - name: UCD_KEYSTORE_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                {{- if .Values.secret.name }}
+                name: {{ .Values.secret.name }}
+                {{- else }}
+                name: {{ .Release.Name }}-secrets
+                {{- end }}
+                key: keystorepassword
+                optional: true
+          - name: UCD_PREVIOUS_KEYSTORE_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                {{- if .Values.secret.name }}
+                name: {{ .Values.secret.name }}
+                {{- else }}
+                name: {{ .Release.Name }}-secrets
+                {{- end }}
+                key: previouskeystorepassword
+                optional: true
+          - name: UCD_STS
+            value: {{ .Release.Name }}
+          - name: LICENSE_SERVER_URL
+            {{- if eq (((.Values.global).platform).enabled) (true) }}
+            value: {{ tpl .Values.global.hclLicensingURL . }}{{- if .Values.global.hclLicensingID -}}{{- printf "/v1/licensepools/%s" (tpl .Values.global.hclLicensingID . ) -}}{{- end -}}
+            {{- else }}
+            value: {{ .Values.license.serverUrl | quote }}
+            {{- end }}
+          - name: DFE_SERVER
+            value: "true"
+          - name: JDK_JAVA_OPTIONS
+            value: "-Dcom.redhat.fips=false -XX:MaxRAMPercentage={{ .Values.javaContainerOptions.maxRAMPercentage | default 70 }}  -XX:ActiveProcessorCount={{ .Values.javaContainerOptions.activeProcessorCount | default 2 }}"
+          - name: JAVA_TOOL_OPTIONS
+            value: "-Dcom.redhat.fips=false -XX:MaxRAMPercentage={{ .Values.javaContainerOptions.maxRAMPercentage | default 70 }}  -XX:ActiveProcessorCount={{ .Values.javaContainerOptions.activeProcessorCount | default 2 }}"
+        volumeMounts:
+          {{- if ne .Values.database.type "derby"}}
+          {{ if or (.Values.extLibVolume.size) (.Values.extLibVolume.existingClaimName) -}}
+          - name: "{{ $fullName }}-{{ .Values.extLibVolume.name }}"
+            mountPath: "/opt/hcl-launch/server/ext_lib"
+          {{- end }}
+          {{- end }}
+          - name: "{{ $fullName }}-{{ .Values.appDataVolume.name }}"
+            mountPath: "/opt/hcl-launch/server/appdata"
+          {{- if $extLibCm }}
+          - name: user-script
+            mountPath: "/tmp/user-script"
+          {{- end }}
+          {{- if ((.Values.global).platform).enabled }}
+          - name: platform-config
+            mountPath: /opt/hcl-launch/server/platform-config
+          {{- end }}
+          {{- if and (.Values.secureConnections.required) (.Values.secureConnections.tlsSecret) }}
+          - name: tls-certs
+            mountPath: /opt/hcl-launch/server/tlscert
+          {{- end }}
+        resources:
+          {{- if .Values.resources.constraints.enabled}}
+          limits:
+{{ toYaml .Values.resources.limits | indent 12 }}
+          requests:
+{{ toYaml .Values.resources.requests | indent 12 }}
+          {{- end }}
+{{- if or .Values.ingress.secret .Values.usercertsSecret }}
+{{- $myDict := dict "image" $imageSpec -}}
+{{- $_ := set $myDict "path" "/etc/pki/java/cacerts" -}}
+{{- $_ := set $myDict "ingressSecret" .Values.ingress.secret -}}
+{{- $_ := set $myDict "resources" (ternary (omit .Values.resources "constraints") dict .Values.resources.constraints.enabled) -}}
+{{- include "cacerts.container" $myDict | indent 6 }}
+{{- end }}
+      containers:
+      - name: {{ .Chart.Name }}
+        image: {{ $imageSpec | quote }}
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        securityContext:
+          privileged: false
+          readOnlyRootFilesystem: false
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        ports:
+        {{- if .Values.secureConnections.required }}
+        - containerPort: 8443
+        {{- else }}
+        - containerPort: 8080
+        {{- end }}
+        readinessProbe:
+          httpGet:
+            {{- if ((.Values.global).platform).enabled }}
+            path: {{ .Values.ingress.path }}/connTest.txt
+            {{- else }}
+            path: /connTest.txt
+            {{- end }}
+            {{- if .Values.secureConnections.required }}
+            port: 8443
+            scheme: HTTPS
+            {{- else }}
+            port: 8080
+            scheme: HTTP
+            {{- end }}
+          initialDelaySeconds: {{ .Values.readinessProbe.initialDelaySeconds }}
+          periodSeconds: {{ .Values.readinessProbe.periodSeconds }}
+          failureThreshold: {{ .Values.readinessProbe.failureThreshold }}
+        livenessProbe:
+          httpGet:
+            {{- if ((.Values.global).platform).enabled }}
+            path: {{ .Values.ingress.path }}/connTest.txt
+            {{- else }}
+            path: /connTest.txt
+            {{- end }}
+            {{- if .Values.secureConnections.required }}
+            port: 8443
+            scheme: HTTPS
+            {{- else }}
+            port: 8080
+            scheme: HTTP
+            {{- end }}
+          initialDelaySeconds: {{ .Values.livenessProbe.initialDelaySeconds }}
+          periodSeconds: {{ .Values.livenessProbe.periodSeconds }}
+          failureThreshold: {{ .Values.livenessProbe.failureThreshold }}
+        env:
+          - name: UCD_PLATFORM_ENABLED
+            value: {{ ((.Values.global).platform).enabled | quote }}
+          - name: UCD_STS
+            value: {{ .Release.Name }}
+          - name: DFE_SERVER
+            value: "true"
+          - name: JDK_JAVA_OPTIONS
+            value: "-Dcom.redhat.fips=false -XX:MaxRAMPercentage={{ .Values.javaContainerOptions.maxRAMPercentage | default 70 }}  -XX:ActiveProcessorCount={{ .Values.javaContainerOptions.activeProcessorCount | default 2 }}"
+          - name: JAVA_TOOL_OPTIONS
+            value: "-Dcom.redhat.fips=false -XX:MaxRAMPercentage={{ .Values.javaContainerOptions.maxRAMPercentage | default 70 }}  -XX:ActiveProcessorCount={{ .Values.javaContainerOptions.activeProcessorCount | default 2 }}"
+        volumeMounts:
+          {{- if ne .Values.database.type "derby"}}
+          {{ if or (.Values.extLibVolume.size) (.Values.extLibVolume.existingClaimName) -}}
+          - name: "{{ $fullName }}-{{ .Values.extLibVolume.name }}"
+            mountPath: "/opt/hcl-launch/server/ext_lib"
+          {{- end }}
+          {{- end }}
+          - name: "{{ $fullName }}-{{ .Values.appDataVolume.name }}"
+            mountPath: "/opt/hcl-launch/server/appdata"
+          {{- if $extLibCm }}
+          - name: user-script
+            mountPath: "/tmp/user-script"
+          {{- end }}
+          {{- if ((.Values.global).platform).enabled }}
+          - name: platform-config
+            mountPath: /opt/hcl-launch/server/platform-config
+          {{- end }}
+          {{- if and (.Values.secureConnections.required) (.Values.secureConnections.tlsSecret) }}
+          - name: tls-certs
+            mountPath: /opt/hcl-launch/server/tlscert
+          {{- end }}
+{{- if or .Values.ingress.secret .Values.usercertsSecret }}
+{{- include "cacerts.volumeMount" (dict "path" "/etc/pki/java/cacerts") | indent 10 }}
+{{- end }}
+        resources:
+          {{- if .Values.resources.constraints.enabled}}
+          limits:
+{{ toYaml .Values.resources.limits | indent 12 }}
+          requests:
+{{ toYaml .Values.resources.requests | indent 12 }}
+          {{- end }}
+      imagePullSecrets:
+      {{- if .Values.image.secret }}
+      - name: {{ .Values.image.secret }}
+      {{- end }}
+      {{- if eq (((.Values.global).platform).enabled) (true) }}
+      {{- with .Values.global.imagePullSecrets }}
+        {{- toYaml . | nindent 6 }}
+      {{- end }}
+      {{- end }}
+      volumes:
+      {{- if ne .Values.database.type "derby"}}
+      {{ if or (.Values.extLibVolume.size) (.Values.extLibVolume.existingClaimName) -}}
+      - name: "{{ $fullName }}-{{ .Values.extLibVolume.name }}"
+        {{- if .Values.persistence.enabled }}
+        persistentVolumeClaim:
+          {{- if .Values.extLibVolume.existingClaimName }}
+          claimName: {{ .Values.extLibVolume.existingClaimName }}
+          {{- else }}
+          claimName: {{ $fullName }}-{{ .Values.extLibVolume.name }}
+          {{- end }}
+        {{- else }}
+        emptyDir: {}
+        {{- end }}
+      {{- end }}
+      {{- end }}
+      - name: "{{ $fullName }}-{{ .Values.appDataVolume.name }}"
+      {{- if .Values.persistence.enabled }}
+        persistentVolumeClaim:
+        {{- if .Values.appDataVolume.existingClaimName }}
+          claimName: {{ .Values.appDataVolume.existingClaimName }}
+        {{- else }}
+          claimName: {{ $fullName }}-{{ .Values.appDataVolume.name }}
+        {{- end }}
+      {{- else }}
+        emptyDir: {}
+      {{- end }}
+      {{- if $extLibCm }}
+      - name: user-script
+        configMap:
+          name: {{ $extLibCm }}
+          defaultMode: 0744
+      {{- end }}
+      {{- if ((.Values.global).platform).enabled }}
+      - name: platform-config
+        configMap:
+          name: {{ .Release.Name }}-platform-config
+      {{- end }}
+      {{- if and (.Values.secureConnections.required) (.Values.secureConnections.tlsSecret) }}
+      - name: tls-certs
+        secret:
+          secretName: {{ .Values.secureConnections.tlsSecret }}
+      {{- end }}
+{{- if or .Values.ingress.secret .Values.usercertsSecret }}
+{{- include "cacerts.volumes" (dict "ingressSecret" .Values.ingress.secret "usercertsSecret" .Values.usercertsSecret) | indent 6 }}
+{{- end }}

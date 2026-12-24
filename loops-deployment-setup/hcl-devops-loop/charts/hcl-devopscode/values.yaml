@@ -1,0 +1,90 @@
+# Default values for hcl-devops-code-server.
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+global:
+  ignoreSelfSignedInCurl: "false"
+  nonIdeContainerTimeout: 86400
+  imagePullSecrets: []
+  persistence:
+    rwoStorageClass: ""
+    rwxStorageClass: ""
+  imageRegistry: ""  
+  externalImageRegistry: ""
+  domain: ""
+  platform:
+    brand: IBM
+    path: ""
+    oidc:
+      issuerPath: ""
+      clientId: ""
+
+clientimage:
+  imageName: hcl-devops-automation-code-client
+  pullPolicy: Always
+  # Overrides the image tag whose default is the chart appVersion.
+  tag: "2.0.201"
+  replicaCount: 1
+  platformIssuerPath: http://localhost:8080/auth/realms/Code-Realtime # Get the actual value from platform helm chart
+  platformFqdm: http://devops-code.com # Get the actual value from platform helm chart
+  clientId: React-codert-auth # Get the actual value from platform helm chart
+
+containermgrimage:
+  imageName: hcl-devops-automation-code-container-mgr
+  pullPolicy: Always
+  # Overrides the image tag whose default is the chart appVersion.
+  tag: "2.0.201"
+  replicaCount: 1
+
+extnregistryimage:
+  imageName: hcl-devops-automation-code-extension-registry
+  pullPolicy: Always
+  # Overrides the image tag whose default is the chart appVersion.
+  tag: "2.0.201"
+  replicaCount: 1
+
+extnregistryservice:
+  type: ClusterIP
+  port: 3000
+  host: devops-code.com
+
+clientservice:
+  type: ClusterIP
+  port: 5000
+  host: devops-code.com
+  
+containermgrservice:
+  type: ClusterIP
+  port: 3005
+
+service:
+  port: 5000  
+
+platform:
+    oidc:
+      clientId: ""
+      logoutPath: /logout
+      serviceClientId: ""
+      serviceClientSecret: ""
+    api:
+      oidc:
+        clientId: ""
+        clientSecret: ""
+
+ingress:
+    path: /  
+
+coderegistry:
+    path: /coderegistry
+
+
+volumes:
+  accessMode: ReadWriteOnce
+  extnregistry:
+    storage: 20Gi
+
+ingressForwarding:
+  nginx:
+    proxyBufferSize: 32k
+    proxyBuffersNumber: 8
+    proxyBusyBuffersSize: 32k
+    proxyBodySize: 200m

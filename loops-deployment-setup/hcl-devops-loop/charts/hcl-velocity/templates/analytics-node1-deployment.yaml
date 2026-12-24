@@ -1,0 +1,163 @@
+{{- if and (not ((.Values.global).platform).enabled) .Values.externalKeycloak.enabled }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: accelerate-opensearch-node1
+  labels:
+    {{- include "acc.labels" . | nindent 4 }}
+spec:
+  serviceName: accelerate-opensearch-node1
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $vars := merge (dict) . -}}
+      {{- $_ := set $vars "accService" "accelerate-opensearch-node1" -}}
+      {{- include "acc.selector" $vars | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $vars := merge (dict) . -}}
+        {{- $_ := set $vars "accService" "accelerate-opensearch-node1" -}}
+        {{- include "acc.specTemplateLabels" $vars | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccountName }}
+      dnsPolicy: ClusterFirst
+      dnsConfig:
+        options:
+          - name: ndots
+            value: '2'
+          - name: single-request-reopen
+      securityContext:
+        {{ include "acc.opensearchSecurityContext" . | nindent 8 }}
+      imagePullSecrets:
+        {{- include "acc.imagePullSecrets" . | nindent 8 }}
+      affinity:
+        {{- $vars := merge (dict) . -}}
+        {{- $_ := set $vars "accWorkloadClass" "external" -}}
+        {{- include "acc.nodeAffinity" $vars | nindent 8 }}
+      containers:
+        - name: opensearch
+          image:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accImageRegistry" .Values.imageRegistry.accelerateRegistry -}}
+            {{- $_ := set $vars "accImageRegistryPath" .Values.imageRegistry.acceleratePath -}}
+            {{- $_ := set $vars "accImageName" "opensearch-server" -}}
+            {{- $_ := set $vars "accImageTag" "1.0.0.2" -}}
+            {{- include "acc.image" $vars | nindent 12 }}
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: false
+          env:
+            - name: cluster.name
+              value: accelerate-opensearch-cluster
+            - name: node.name
+              value: accelerate-opensearch-node1
+            - name: discovery.seed_hosts
+              value: accelerate-opensearch-node1
+            - name: bootstrap.memory_lock
+              value: 'true'
+            - name: OPENSEARCH_JAVA_OPTS
+              value: '-Xms1g -Xmx1g'
+            - name: OPENSEARCH_INITIAL_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: opensearch-user-passwords
+                  key: opensearchAdminPass
+            - name: plugins.query.datasources.encryption.masterkey
+              valueFrom:
+                secretKeyRef:
+                  name: opensearch-user-passwords
+                  key: opensearchAdminPass
+            - name: OPENSEARCH_URL
+              value: 'https://{{ .Values.opensearch.masterService }}:9200'
+            - name: OPENSEARCH_ADMIN_USER
+              value: {{ .Values.opensearch.opensearchAdminUserName }}
+            - name: OPENSEARCH_ADMIN_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: opensearch-user-passwords
+                  key: opensearchAdminPass
+            - name: DISABLE_INSTALL_DEMO_CONFIG
+              value: 'true'
+            - name: VELOCITY_GRAPHQL_URL
+              value: 'http://release-events-api:8080/graphql'
+            - name: OPENSEARCH_DASHBOARDS_URL
+              value: 'http://accelerate-opensearch-dashboards:5601/opensearch-dashboards'
+            - name: VELOCITY_BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: accelerate-tokens
+                  key: apiToken
+            - name: OPENSEARCH_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: analytics-oidc-secret
+                  key: opensearch-client-secret
+            - name: BRANDING
+              value: HCL
+          ports:
+            - containerPort: 9200
+              name: http
+            - containerPort: 9600
+              name: performance
+            - containerPort: 9300
+              name: transport
+          resources:
+            {{- include "acc.resources.opensearchpods" . | nindent 12 }}
+          volumeMounts:
+            - name: opensearch-data
+              mountPath: /usr/share/opensearch/data
+            - name: opensearch-config
+              mountPath: /usr/share/opensearch/config/opensearch.yml
+              subPath: opensearch.yml
+            - name: opensearch-tls
+              mountPath: /usr/share/opensearch/config/certs
+              readOnly: true
+            - name: opensearch-config
+              mountPath: /usr/share/opensearch/config/opensearch-security/config.yml
+              subPath: config.yml
+            - name: opensearch-config
+              mountPath: /usr/share/opensearch/config/opensearch-security/roles.yml
+              subPath: roles.yml
+            - name: opensearch-config
+              mountPath: /usr/share/opensearch/config/opensearch-security/roles_mapping.yml
+              subPath: roles_mapping.yml
+          livenessProbe:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "opensearch-node1" -}}
+            {{- $_ := set $vars "accLivenessPort" 9200 -}}
+            {{- $_ := set $vars "accLivenessInitialDelay" 120 -}}
+            {{- $_ := set $vars "accLivenessPeriod" 30 -}}
+            {{- $_ := set $vars "accLivenessTimeout" 1 -}}
+            {{- include "acc.livenessProbe.opensearchNode" $vars | nindent 12 }}
+          readinessProbe:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "opensearch-node1" -}}
+            {{- $_ := set $vars "accReadinessPort" 9200 -}}
+            {{- $_ := set $vars "accReadinessInitialDelay" 180 -}}
+            {{- $_ := set $vars "accReadinessPeriod" 20 -}}
+            {{- $_ := set $vars "accReadinessTimeout" 10 -}}
+            {{- $_ := set $vars "accReadinessSuccessThreshold" 1 -}}
+            {{- $_ := set $vars "accReadinessFailureThreshold" 20 -}}
+            {{- include "acc.readinessProbe.opensearchNode" $vars | nindent 12 }}
+      volumes:
+        - name: opensearch-config
+          configMap:
+            name: accelerate-opensearch-config
+        - name: opensearch-tls
+          secret:
+            secretName: accelerate-opensearch-tls
+  volumeClaimTemplates:
+    - metadata:
+        name: opensearch-data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 10Gi
+{{- end }}

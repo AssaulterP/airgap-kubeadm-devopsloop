@@ -1,0 +1,99 @@
+{{- if .Values.mcpEnabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: accelerate-mcp-server
+  labels:
+    {{- include "acc.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $vars := merge (dict) . -}}
+      {{- $_ := set $vars "accService" "accelerate-mcp-server" -}}
+      {{- include "acc.selector" $vars | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $vars := merge (dict) . -}}
+        {{- $_ := set $vars "accService" "accelerate-mcp-server" -}}
+        {{- include "acc.specTemplateLabels" $vars | nindent 8 }}
+      annotations:
+        {{- include "acc.productAnnotations" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccountName }}
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      imagePullSecrets:
+        {{- include "acc.imagePullSecrets" . | nindent 8 }}
+      affinity:
+        {{- $vars := merge (dict) . -}}
+        {{- $_ := set $vars "accWorkloadClass" "external" -}}
+        {{- include "acc.nodeAffinity" $vars | nindent 8 }}
+      {{- if and (not .Values.disableCertValidation) ((.Values.global).privateCaBundleSecretName) }}
+      volumes:
+        - name: custom-ca-cert
+          secret:
+            secretName: {{ ((.Values.global).privateCaBundleSecretName) | quote }}
+            items:
+              - key: {{ ((.Values.mcp).customCertificate).certKey | default "ca.crt" }}
+                path: keycloak.crt
+            optional: true
+      {{- end }}
+      containers:
+        - name: accelerate-mcp-server
+          image:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accImageRegistry" .Values.imageRegistry.accelerateRegistry -}}
+            {{- $_ := set $vars "accImageRegistryPath" .Values.imageRegistry.acceleratePath -}}
+            {{- $_ := set $vars "accImageName" "mcp-server" -}}
+            {{- $_ := set $vars "accImageTag" "5.2.6.6" -}}
+            {{- include "acc.image" $vars | nindent 12 }}
+          imagePullPolicy: IfNotPresent
+          {{- if and (not .Values.disableCertValidation) ((.Values.global).privateCaBundleSecretName) }}
+          volumeMounts:
+            - name: custom-ca-cert
+              mountPath: /etc/pki/ca-trust/source/anchors
+              readOnly: true
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 5000
+              protocol: TCP
+          env:
+            - name: APOLLO_MCP_LOGGING__LEVEL
+              value: {{ .Values.mcp.loggingLevel | quote }}
+            - name: APOLLO_MCP_TRANSPORT__AUTH__SCOPES
+              value: {{ (.Values.mcp.scopes | default (list "mcp:velocity:all" "api:velocity:all")) | toJson | quote }}
+            - name: APOLLO_MCP_TRANSPORT__AUTH__AUDIENCES
+              value: {{ (.Values.mcp.audience | default (list "mcp:velocity")) | toJson | quote }}
+            - name: APOLLO_MCP_TRANSPORT__AUTH__SERVERS
+              value: {{ if ((.Values.global).platform).enabled }}{{ list (printf "%s%s" (.Values.global).domain (((.Values.global).platform).oidc).issuerPath) | toJson | quote }}{{ else }}{{ list .Values.externalKeycloak.url | toJson | quote }}{{ end }}
+            - name: CONTEXT_PATH
+              value: {{ .Values.ingress.path | quote }}
+            - name: APOLLO_MCP_TRANSPORT__AUTH__RESOURCE
+              value: {{ printf "%s:%s" ((.Values.global).domain | default .Values.url.domain) .Values.url.port | quote }}
+            - name: APOLLO_MCP_TRANSPORT__AUTH__TLS__DANGER_ACCEPT_INVALID_CERTS
+              value: {{ .Values.disableCertValidation | quote }}
+            - name: BRANDING
+              value: HCL
+          resources:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "mcp-server" -}}
+            {{- include "acc.resources" $vars | nindent 12 }}
+          securityContext:
+            {{- include "acc.securityContext" . | nindent 12 }}
+          livenessProbe:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "mcp-server" -}}
+            {{- $_ := set $vars "accLivenessPort" 5000 -}}
+            {{- $_ := set $vars "accLivenessPath" "/health?live" -}}
+            {{- include "acc.livenessProbe" $vars | nindent 12 }}
+          readinessProbe:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "mcp-server" -}}
+            {{- $_ := set $vars "accReadinessPort" 5000 -}}
+            {{- $_ := set $vars "accReadinessPath" "/health?ready" -}}
+            {{- include "acc.readinessProbe" $vars | nindent 12 }}
+{{- end }}

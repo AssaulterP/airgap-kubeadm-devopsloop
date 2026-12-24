@@ -1,0 +1,250 @@
+{{- include "devops-platform.checkRequiredValues" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "mcploop" "context" .) }}
+  labels:
+      {{- include "devops-platform.labels" (dict "componentName" "mcploop" "context" .) | nindent 6 }}
+spec:
+  replicas: {{ .Values.mcploop.replicaCount | default 1 }}
+  selector:
+    matchLabels:
+      {{- include "devops-platform.selectorLabels" (dict "componentName" "mcploop" "context" .) | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/keycloak-scripts: {{ include (print $.Template.BasePath "/keycloak-init/configmap-keycloak-init-sh.yaml") . | sha256sum }}
+{{- if .Values.mcploop.toolDescriptions }}
+        checksum/tool-descriptions: {{ include (print $.Template.BasePath "/mcploop/configmap-tool-descriptions.yaml") . | sha256sum }}
+{{- end }}
+      {{- with (mergeOverwrite (deepCopy .Values.platform.deploymentAnnotations) .Values.mcploop.deploymentAnnotations) }}
+        {{- range $key, $value := . }}
+        {{ $key }}: {{ $value | quote }}
+        {{- end }}
+      {{- end }}
+      labels:
+        {{- include "devops-platform.labels" (dict "componentName" "mcploop" "context" .) | nindent 8 }}
+        {{- with (mergeOverwrite (deepCopy .Values.platform.podLabels) .Values.mcploop.podLabels) }}
+          {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "devops-platform.serviceAccountName" (dict "componentName" "mcploop" "context" .) }}
+      {{- with (mergeOverwrite (deepCopy .Values.platform.podAnnotations) .Values.mcploop.podAnnotations) }}
+        {{- range $key, $value := . }}
+        {{ $key }}: {{ $value | quote }}
+        {{- end }}
+      {{- end }}
+      securityContext:
+        {{- with .Values.mcploop.podSecurityContext | default .Values.platform.podSecurityContext }}
+          {{- toYaml . | nindent 8 }}
+        {{- end }}
+      initContainers:
+{{- $image := include "devops-platform.image" (dict "componentName" "mcploop" "context" .) -}}
+{{ include "devops-platform.initContainers.keycloak-add-realm-roles-groups" . | nindent 6 }}
+      - name: keycloak-mcploop-client-create
+        command:
+        - sh
+        - -ec
+        - |
+          ./wait.sh $KEYCLOAK_URL/realms/$REALM_NAME/
+          ./client-create.sh
+        env:
+{{ include "devops-platform.container.keycloak-init-sh-env" . | nindent 10 }}
+          - name: ROLES_CLAIM
+            value: '{{index .Values "mcploop" "platform" "oidc" "rolesClaim"}}'
+          - name: TEAMSPACES_CLAIM
+            value: '{{index .Values "mcploop" "platform" "oidc" "teamspacesClaim"}}'
+          - name: ENTITLEMENTS_CLAIM
+            value: '{{index .Values "mcploop" "platform" "oidc" "entitlementsClaim"}}'
+          - name: CLIENT_ID
+            value: {{ index .Values "mcploop" "platform" "oidc" "clientId" }}
+          - name: STANDARD_FLOW
+            value: 'false'
+          - name: STANDARD_TOKEN_EXCHANGE
+            value: 'true'
+          - name: CLIENT_SECRET
+            valueFrom:
+              secretKeyRef:
+                key: oauth-client-secret
+                name: '{{ tpl (index .Values "mcploop" "platform" "oidc" "clientSecret") . }}'
+          - name: CLIENT_AUDIENCE_SCOPES
+            value: '{{ include "devops-platform.clientAudienceScopes" (dict "clientId" (index .Values "mcploop" "platform" "oidc" "clientId") "context" .) }}'
+{{ include "devops-platform.container.keycloak-init-sh-trailer" . | nindent 8 }}
+# TODO: These API/MCP client creations should be moved to their respective service charts.
+      # They are temporarily placed here for convenience but don't logically belong in the mcploop deployment.
+
+      # --- API clients (bearer-only, no direct access grants, except api:loop and api:tenant) ---
+{{ include "devops-platform.initContainer.keycloak-mcp-client" (dict "name" "loop" "clientId" (index .Values "loop" "platform" "api" "clientId") "baseUrl" (printf "https://%s%s" .Values.global.domain (index .Values "loop" "ingress" "path")) "clientSecret" (tpl (index .Values "loop" "platform" "api" "clientSecret") .) "clientAudienceScopes" (include "devops-platform.clientAudienceScopes" (dict "clientId" (index .Values "loop" "platform" "api" "clientId") "context" .)) "context" $) | nindent 6 }}
+{{ include "devops-platform.initContainer.keycloak-mcp-client" (dict "name" "tenant" "clientId" (index .Values "tenant" "platform" "api" "clientId") "baseUrl" (printf "https://%s%s" .Values.global.domain (index .Values "tenant" "ingress" "path")) "clientSecret" (tpl (index .Values "tenant" "platform" "api" "clientSecret") .) "clientAudienceScopes" (include "devops-platform.clientAudienceScopes" (dict "clientId" (index .Values "tenant" "platform" "api" "clientId") "context" .)) "context" $) | nindent 6 }}
+{{ include "devops-platform.initContainer.keycloak-mcp-client" (dict "name" "code" "clientId" (index .Values "hcl-devopscode" "platform" "api" "oidc" "clientId") "baseUrl" (printf "https://%s%s" .Values.global.domain (index .Values "hcl-devopscode" "ingress" "path")) "clientSecret" (tpl (index .Values "hcl-devopscode" "platform" "api" "oidc" "clientSecret") .) "clientAudienceScopes" (include "devops-platform.clientAudienceScopes" (dict "clientId" (index .Values "hcl-devopscode" "platform" "api" "oidc" "clientId") "context" .)) "context" $) | nindent 6 }}
+{{ include "devops-platform.initContainer.keycloak-api-client" (dict "name" "licensing" "clientId" (index .Values "licensing" "platform" "api" "clientId") "baseUrl" (printf "https://%s%s" .Values.global.domain (index .Values "licensing" "ingress" "path")) "clientAudienceScopes" (include "devops-platform.clientAudienceScopes" (dict "clientId" (index .Values "licensing" "platform" "api" "clientId") "context" .)) "context" $) | nindent 6 }}
+{{ include "devops-platform.initContainer.keycloak-api-client" (dict "name" "deploy" "clientId" (index .Values "hcl-launch-server-prod" "platform" "api" "oidc" "clientId") "baseUrl" (printf "https://%s%s" .Values.global.domain (index .Values "hcl-launch-server-prod" "ingress" "path")) "clientAudienceScopes" (include "devops-platform.clientAudienceScopes" (dict "clientId" (index .Values "hcl-launch-server-prod" "platform" "api" "oidc" "clientId") "context" .)) "context" $) | nindent 6 }}
+{{ include "devops-platform.initContainer.keycloak-api-client" (dict "name" "testhub" "clientId" (index .Values "hcl-devops" "platform" "api" "oidc" "clientId") "baseUrl" (printf "https://%s%s" .Values.global.domain (index .Values "hcl-devops" "ingress" "path")) "clientAudienceScopes" (include "devops-platform.clientAudienceScopes" (dict "clientId" (index .Values "hcl-devops" "platform" "api" "oidc" "clientId") "context" .)) "context" $) | nindent 6 }}
+{{ include "devops-platform.initContainer.keycloak-api-client" (dict "name" "build" "clientId" (index .Values "hcl-devops-build" "platform" "api" "oidc" "clientId") "baseUrl" (printf "https://%s%s" .Values.global.domain (index .Values "hcl-devops-build" "ingress" "path")) "clientAudienceScopes" (include "devops-platform.clientAudienceScopes" (dict "clientId" (index .Values "hcl-devops-build" "platform" "api" "oidc" "clientId") "context" .)) "context" $) | nindent 6 }}
+{{ include "devops-platform.initContainer.keycloak-api-client" (dict "name" "velocity" "clientId" (index .Values "hcl-velocity" "platform" "api" "oidc" "clientId") "baseUrl" (printf "https://%s%s" .Values.global.domain (index .Values "hcl-velocity" "ingress" "path")) "clientAudienceScopes" (include "devops-platform.clientAudienceScopes" (dict "clientId" (index .Values "hcl-velocity" "platform" "api" "oidc" "clientId") "context" .)) "context" $) | nindent 6 }}
+{{ include "devops-platform.initContainer.keycloak-api-client" (dict "name" "plan" "clientId" (index .Values "hcl-devopsplan-prod" "platform" "api" "oidc" "clientId") "baseUrl" (printf "https://%s%s" .Values.global.domain (index .Values "hcl-devopsplan-prod" "ingress" "path")) "clientAudienceScopes" (include "devops-platform.clientAudienceScopes" (dict "clientId" (index .Values "hcl-devopsplan-prod" "platform" "api" "oidc" "clientId") "context" .)) "context" $) | nindent 6 }}
+
+      # --- MCP clients (token-exchange enabled, with client secret) ---
+{{ include "devops-platform.initContainer.keycloak-mcp-client" (dict "name" "velocity" "clientId" (index .Values "hcl-velocity" "platform" "mcp" "oidc" "clientId") "baseUrl" (printf "https://%s%s" .Values.global.domain (index .Values "hcl-velocity" "ingress" "path")) "clientSecret" (tpl (index .Values "hcl-velocity" "platform" "mcp" "oidc" "clientSecret") .) "clientAudienceScopes" (include "devops-platform.clientAudienceScopes" (dict "clientId" (index .Values "hcl-velocity" "platform" "mcp" "oidc" "clientId") "context" .)) "context" $) | nindent 6 }}
+{{ include "devops-platform.initContainer.keycloak-mcp-client" (dict "name" "deploy" "clientId" (index .Values "hcl-launch-server-prod" "platform" "mcp" "oidc" "clientId") "baseUrl" (printf "https://%s%s" .Values.global.domain (index .Values "hcl-launch-server-prod" "ingress" "path")) "clientSecret" (tpl (index .Values "hcl-launch-server-prod" "platform" "mcp" "oidc" "clientSecret") .) "clientAudienceScopes" (include "devops-platform.clientAudienceScopes" (dict "clientId" (index .Values "hcl-launch-server-prod" "platform" "mcp" "oidc" "clientId") "context" .)) "context" $) | nindent 6 }}
+{{ include "devops-platform.initContainer.keycloak-mcp-client" (dict "name" "testhub" "clientId" (index .Values "hcl-devops" "platform" "mcp" "oidc" "clientId") "baseUrl" (printf "https://%s%s" .Values.global.domain (index .Values "hcl-devops" "ingress" "path")) "clientSecret" (tpl (index .Values "hcl-devops" "platform" "mcp" "oidc" "clientSecret") .) "clientAudienceScopes" (include "devops-platform.clientAudienceScopes" (dict "clientId" (index .Values "hcl-devops" "platform" "mcp" "oidc" "clientId") "context" .)) "context" $) | nindent 6 }}
+{{ include "devops-platform.initContainer.keycloak-mcp-client" (dict "name" "build" "clientId" (index .Values "hcl-devops-build" "platform" "mcp" "oidc" "clientId") "baseUrl" (printf "https://%s%s" .Values.global.domain (index .Values "hcl-devops-build" "ingress" "path")) "clientSecret" (tpl (index .Values "hcl-devops-build" "platform" "mcp" "oidc" "clientSecret") .) "clientAudienceScopes" (include "devops-platform.clientAudienceScopes" (dict "clientId" (index .Values "hcl-devops-build" "platform" "mcp" "oidc" "clientId") "context" .)) "context" $) | nindent 6 }}
+{{ include "devops-platform.initContainer.keycloak-mcp-client" (dict "name" "plan" "clientId" (index .Values "hcl-devopsplan-prod" "platform" "mcp" "oidc" "clientId") "baseUrl" (printf "https://%s%s" .Values.global.domain (index .Values "hcl-devopsplan-prod" "ingress" "path")) "clientSecret" (tpl (index .Values "hcl-devopsplan-prod" "platform" "mcp" "oidc" "clientSecret") .) "clientAudienceScopes" (include "devops-platform.clientAudienceScopes" (dict "clientId" (index .Values "hcl-devopsplan-prod" "platform" "mcp" "oidc" "clientId") "context" .)) "context" $) | nindent 6 }}
+{{- if .Values.global.privateCaBundleSecretName }}
+{{ include "devops-platform.initContainers.update-ca-trust" (merge (dict "image" $image) . ) | nindent 6 }}                
+{{- end }}
+{{- "\n" }}{{- "containers:" | nindent 6 }}
+        - name: {{ .Values.mcploop.name }}
+          {{- with .Values.mcploop.securityContext | default .Values.platform.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          image: {{ include "devops-platform.image" (dict "componentName" "mcploop" "context" .) }}
+          imagePullPolicy: {{ .Values.mcploop.imagePullPolicy | default .Values.platform.imagePullPolicy }}
+          volumeMounts:
+            - mountPath: /tmp
+              name: tmp
+{{- include "devops-platform.volumeMounts.update-ca-trust" . | nindent 10 }}
+{{- if .Values.mcploop.toolDescriptions }}
+            - name: mcploop-tool-descriptions
+              mountPath: /app/config/tool_descriptions_override.json
+              subPath: tool_descriptions.json
+              readOnly: true
+{{- end }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.mcploop.service.port | default 8080}}
+              protocol: TCP
+          env:
+{{- template "devops-platform.container.product-env" . }}
+            - name: CLIENT_ID
+              value: {{ index .Values "mcploop" "platform" "oidc" "clientId" }}
+            - name: CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: oauth-client-secret
+                  name: '{{ tpl (index .Values "mcploop" "platform" "oidc" "clientSecret") . }}'
+            - name: INGRESS_DOMAIN
+              value: '{{ .Values.global.domain }}'
+            - name: BASE_NAME
+              value: {{ .Values.global.platform.path | quote }}
+            - name: BASE_URL_TEST
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devops" "ingress" "path" }}'
+            - name: BASE_URL_PLAN
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devopsplan-prod" "ingress" "path" }}'
+            - name: BASE_URL_CONTROL
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devopsplan-prod" "control" "ingress" "path" }}'
+            - name: BASE_URL_MEASURE
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-velocity" "ingress" "path" }}/valuestreams'
+            - name: BASE_URL_RELEASE
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-velocity" "ingress" "path" }}/releases'
+            - name: BASE_URL_DEPLOY
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-launch-server-prod" "ingress" "path" }}'
+            - name: BASE_URL_CODE
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devopscode" "ingress" "path" }}'
+            - name: BASE_URL_KEYCLOAK
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devopsplan-prod" "keycloak" "authServerPath" }}'
+            - name: OLLAMA_URL
+              value: http://{{ .Release.Name }}-llama:11434
+            - name: REALM_NAME
+              value: {{ index .Values "hcl-devops" "keycloak" "realm" }}
+            - name: ISSUER_URL
+              value: 'https://{{ .Values.global.domain }}{{ .Values.global.platform.oidc.issuerPath }}'
+            - name: JWKS_URI
+              value: 'https://{{ .Values.global.domain }}{{ .Values.global.platform.oidc.jwksPath }}'
+            - name: MCP_URL
+              value: 'https://{{ .Values.global.domain }}'
+            - name: MCP_AUDIENCE
+              value: "{{ if (and .Values.mcploop .Values.mcploop.audience .Values.mcploop.audience.mainMCP) }}{{ .Values.mcploop.audience.mainMCP }}{{ else }}mcp:loop{{ end }}"
+            - name: MCP_SCOPES
+              value: "profile email{{ if (and .Values.mcploop .Values.mcploop.scopes .Values.mcploop.scopes.mainMCP) }} {{ .Values.mcploop.scopes.mainMCP }}{{ else }} mcp:loop:all api:suite:all{{ end }}"
+            - name: MCP_LOG_LEVEL
+              value: INFO
+            - name: SSL_CERT_FILE
+              value: '/etc/ssl/certs/ca-bundle.crt'
+            - name: KEYCLOAK_SERVICE
+              value: 'http://{{ print .Release.Name "-ssocloak" | trunc 20 | trimSuffix "-" }}-http'
+            - name: ENABLE_DCR_PROXY
+              value: "true"
+            - name: TOKEN_EXCHANGE_CLIENT_ID
+              value: {{ index .Values "mcploop" "platform" "oidc" "clientId" }}
+            - name: TOKEN_EXCHANGE_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: oauth-client-secret
+                  name: '{{ tpl (index .Values "mcploop" "platform" "oidc" "clientSecret") . }}'
+            - name: TOKEN_EXCHANGE_SCOPE
+              value: api:suite:all
+            - name: TOKEN_EXCHANGE_DISABLE_SSL
+              value: "false"
+            - name: LOOP_TOKEN_EXCHANGE_AUDIENCE
+              value: "{{ if (and .Values.mcploop .Values.mcploop.audience .Values.mcploop.audience.loop) }}{{ .Values.mcploop.audience.loop }}{{ else }}api:loop{{ end }}"
+            - name: LOOP_TOKEN_EXCHANGE_SCOPE
+              value: "{{ if (and .Values.mcploop .Values.mcploop.scopes .Values.mcploop.scopes.loop) }}{{ .Values.mcploop.scopes.loop }}{{ else }}api:loop:all api:suite:all{{ end }}"
+            - name: TENANT_TOKEN_EXCHANGE_AUDIENCE
+              value: "{{ if (and .Values.mcploop .Values.mcploop.audience .Values.mcploop.audience.tenant) }}{{ .Values.mcploop.audience.tenant }}{{ else }}api:tenant{{ end }}"
+            - name: TENANT_TOKEN_EXCHANGE_SCOPE
+              value: "{{ if (and .Values.mcploop .Values.mcploop.scopes .Values.mcploop.scopes.tenant) }}{{ .Values.mcploop.scopes.tenant }}{{ else }}api:tenant:all api:suite:all{{ end }}"
+            - name: ANALYTICS_TOKEN_EXCHANGE_AUDIENCE
+              value: "{{ if (and .Values.mcploop .Values.mcploop.audience .Values.mcploop.audience.analyticsai) }}{{ .Values.mcploop.audience.analyticsai }}{{ else }}api:loop{{ end }}"
+            - name: ANALYTICS_TOKEN_EXCHANGE_SCOPE
+              value: "{{ if (and .Values.mcploop .Values.mcploop.scopes .Values.mcploop.scopes.analyticsai) }}{{ .Values.mcploop.scopes.analyticsai }}{{ else }}api:loop:all api:suite:all{{ end }}"
+{{- if .Values.mcploop.toolDescriptions }}
+            - name: MCP_TOOL_DESCRIPTIONS_PATH
+              value: /app/config/tool_descriptions_override.json
+{{- end }}
+{{- if eq (include "otel.enabled" .) "true" }}
+{{- include "otel.env-vars" . | nindent 12 }}
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: "http/protobuf"
+            - name: OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED
+              value: "true"
+{{- end }}
+
+          {{- with .Values.licensing.livenessProbe | default .Values.platform.livenessProbe }}
+          {{- if .enabled }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- end }}
+          {{- with (.Values.licensing.readinessProbe) | default .Values.platform.readinessProbe }}
+          {{- if .enabled }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.mcploop.resources | nindent 12 }}
+{{- if eq (include "otel.enabled" .) "true" }}
+{{- include "otel.sidecar.conditional" . | nindent 8 }}
+{{- end }}
+
+      {{- with .Values.mcploop.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.mcploop.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.mcploop.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      volumes:
+{{- template "devops-platform.volumes.tmp-volume" $ }}
+{{- template "devops-platform.volumes.keycloak-init-sh" $ }}
+{{- template "devops-platform.volumes.trust-store" $ }}
+{{- include "devops-platform.volumes.update-ca-trust" . | nindent 6 }}
+{{- if .Values.mcploop.toolDescriptions }}
+        - name: mcploop-tool-descriptions
+          configMap:
+            name: {{ include "devops-platform.componentFullname" (dict "componentName" "mcploop-tool-descriptions" "context" .) }}
+{{- end }}
+{{- if eq (include "otel.enabled" .) "true" }}
+{{- include "otel.sidecar.volume" (dict "serviceName" "mcploop" "context" .) | nindent 8 }}
+{{- end }}

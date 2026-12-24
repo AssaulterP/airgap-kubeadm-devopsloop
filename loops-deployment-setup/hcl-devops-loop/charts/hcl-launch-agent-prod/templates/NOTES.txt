@@ -1,0 +1,2 @@
+The DevOps Deploy Agent is not directly accessed by the user outside of the DevOps Deploy UI.
+

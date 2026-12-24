@@ -1,0 +1,13 @@
+Run these on a healthy control plane (master-1). Do not run them on worker-1.
+
+Delete the leftover Node:
+
+sudo kubectl --kubeconfig /etc/kubernetes/admin.conf delete node worker-1
+
+List etcd members:
+
+sudo kubectl --kubeconfig /etc/kubernetes/admin.conf -n kube-system exec etcd-master-1 -- etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key member list
+
+If worker-1 is in that list, remove only that member id. Leave the real masters. Do not remove the last remaining member.
+
+sudo kubectl --kubeconfig /etc/kubernetes/admin.conf -n kube-system exec etcd-master-1 -- etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key member remove MEMBER_ID

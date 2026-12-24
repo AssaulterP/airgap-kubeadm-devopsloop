@@ -1,0 +1,3 @@
+license:
+  accept: true
+helmTestOverride: "enabled"

@@ -1,0 +1,176 @@
+{{- $licenseEnabled := include "{{ .Chart.Name }}.licenseValidate" .  | required "License must be accepted by setting Values.license.accept to true." -}}
+{{- if $licenseEnabled }}
+{{- include "sch.config.init" (list . "hcl-launch-agent.sch.chart.config.values") -}}
+{{- $fullName := include "sch.names.fullName" (list .) -}}
+{{- $imageSpec := include "{{ .Chart.Name }}.agentImageSpec" . | trim -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fullName }}
+  {{- if .Values.statefulset.annotations }}
+  annotations:
+    {{- range $key, $value := .Values.statefulset.annotations }}
+    {{ $key }}: {{ $value | quote }}
+    {{- end }}
+  {{- end }}
+  labels:
+{{ include "sch.metadata.labels.standard" (list . "") | indent 4 }}
+spec:
+  serviceName: {{ $fullName }}-hl
+  replicas: {{ .Values.replicas.agent }}
+  selector:
+    matchLabels:
+{{ include "sch.metadata.labels.standard" (list . "") | indent 6 }}
+  template:
+    metadata:
+      labels:
+{{ include "sch.metadata.labels.standard" (list . "") | indent 8 }}
+        ucdcomp: {{ .Release.Name }}-agent
+    spec:
+      serviceAccountName: {{ $fullName }}
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+{{- if not (.Capabilities.APIVersions.Has "security.openshift.io/v1") }}
+        runAsUser: 1001
+        fsGroup: {{ .Values.persistence.fsGroup }}
+{{- end }}
+      affinity:
+      {{- include "sch.affinity.nodeAffinity" (list .) | indent 8 }}
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: ucdcomp
+                  operator: In
+                  values:
+                  - {{ .Release.Name }}-agent
+              topologyKey: "kubernetes.io/hostname"
+{{- if .Values.statefulset.topologySpreadConstraints.enabled }}
+      topologySpreadConstraints:
+      - maxSkew: {{ .Values.statefulset.topologySpreadConstraints.maxSkew }}
+        topologyKey: {{ .Values.statefulset.topologySpreadConstraints.topologyKey }}
+        whenUnsatisfiable: {{ .Values.statefulset.topologySpreadConstraints.whenUnsatisfiable }}
+        labelSelector:
+          matchLabels:
+{{ include "sch.metadata.labels.standard" (list . "") | indent 12 }}
+{{- end }}
+      containers:
+      - name: {{ .Chart.Name }}
+        image: {{ $imageSpec | quote }}
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        securityContext:
+          privileged: false
+          readOnlyRootFilesystem: false
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        livenessProbe:
+          exec:
+            command:
+            - /bin/bash
+            - /usr/local/bin/agentLiveness.sh
+          initialDelaySeconds: 30
+          periodSeconds: 30
+        env:
+          - name: UCD_PLATFORM_ENABLED
+            value: {{ ((.Values.global).platform).enabled | quote }}
+          {{- if and (eq (((.Values.global).platform).enabled) (true)) (.Values.global.hclCertSecretName) }}
+          {{- $caCert := index (lookup "v1" "Secret" .Release.Namespace .Values.global.hclCertSecretName).data "ca.crt" -}}
+          {{- if $caCert }}
+          - name: DEVOPS_LOOP_SELFSIGNED_CACERT
+            value: {{ $caCert | b64dec | quote }}
+          {{- end }}
+          {{- end }}
+          {{- if .Values.global.privateCaBundleSecretName }}
+          {{- $privateCaCert := index (lookup "v1" "Secret" .Release.Namespace .Values.global.privateCaBundleSecretName).data "ca.crt" -}}
+          {{- if $privateCaCert }}
+          - name: DEVOPS_CACERT
+            value: {{ $privateCaCert | b64dec | quote }}
+          {{- end }}
+          {{- end }}
+          - name: RELAY_URI
+            value: {{ .Values.relayUri }}
+          - name: CODESTATION_URL
+            value: {{ .Values.codestationUrl }}
+          - name: SERVER_URI
+            {{- if .Values.serverUri }}
+            value: {{ .Values.serverUri }}
+            {{- else }}
+            value: wss://{{ .Release.Name }}-hcl-launch-server-prod:7919
+            {{- end }}
+          - name: AGENT_TEAMS
+            value: {{ .Values.agentTeams }}
+          - name: EXECUTABLES_PATH
+            value: {{ .Values.userUtils.executablesPath }}
+          - name: UCD_KEYSTORE_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                {{- if .Values.secret.name }}
+                name: {{ .Values.secret.name }}
+                {{- else }}
+                name: {{ .Release.Name }}-secrets
+                {{- end }}
+                key: keystorepassword
+                optional: true
+          - name: UCD_PREVIOUS_KEYSTORE_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                {{- if .Values.secret.name }}
+                name: {{ .Values.secret.name }}
+                {{- else }}
+                name: {{ .Release.Name }}-secrets
+                {{- end }}
+                key: previouskeystorepassword
+                optional: true
+          - name: JDK_JAVA_OPTIONS
+            value: "-Dcom.redhat.fips=false -XX:ActiveProcessorCount={{ .Values.javaContainerOptions.activeProcessorCount | default 2 }}"
+          - name: JAVA_TOOL_OPTIONS
+            value: "-Dcom.redhat.fips=false -XX:ActiveProcessorCount={{ .Values.javaContainerOptions.activeProcessorCount | default 2 }}"
+        volumeMounts:
+          - name: "{{ $fullName }}-{{ .Values.confVolume.name }}"
+            mountPath: "/opt/hcl-launch/agent/configs"
+          {{- if .Values.userUtils.existingClaimName }}
+          - name: "{{ $fullName }}-user-utils"
+            mountPath: "/opt/hcl-launch/agent/user-utils"
+          {{- end }}
+        resources:
+          {{- if .Values.resources.constraints.enabled}}
+          limits:
+{{ toYaml .Values.resources.limits | indent 12 }}
+          requests:
+{{ toYaml .Values.resources.requests | indent 12 }}
+          {{- end }}
+      imagePullSecrets:
+      {{- if .Values.image.secret }}
+      - name: {{ .Values.image.secret }}
+      {{- end }}
+      {{- if eq (((.Values.global).platform).enabled) (true) }}
+      {{- with .Values.global.imagePullSecrets }}
+        {{- toYaml . | nindent 6 }}
+      {{- end }}
+      {{- end }}
+      volumes:
+      - name: "{{ $fullName }}-{{ .Values.confVolume.name }}"
+      {{- if .Values.persistence.enabled }}
+        persistentVolumeClaim:
+        {{- if .Values.confVolume.existingClaimName }}
+          claimName: {{ .Values.confVolume.existingClaimName }}
+        {{- else }}
+          claimName: {{ $fullName }}-{{ .Values.confVolume.name }}
+        {{- end }}
+      {{- else }}
+        emptyDir: {}
+      {{- end }}
+      {{- if .Values.userUtils.existingClaimName }}
+      - name: "{{ $fullName }}-user-utils"
+        persistentVolumeClaim:
+          claimName: {{ .Values.userUtils.existingClaimName }}
+      {{- end }}
+{{- end }}
+

@@ -1,0 +1,15 @@
+##
+## PostgreSQL external access configuration
+##
+## This file aligns PostgreSQL access ports across all charts/components.
+## It enables external (NodePort) access and ensures that internal clients
+## (such as control / Gitea init jobs) connect using the same port.
+##
+
+postgresql:
+  enableExternalAccess: true
+  service:
+    exposePort: 30106
+control:
+  postgresql:
+    port: 30106

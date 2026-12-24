@@ -1,0 +1,27 @@
+{{- if and .Values.harbor.enabled .Values.harbor.openshift.enabled (.Capabilities.APIVersions.Has "route.openshift.io/v1") }}
+{{- $externalURL := required "harbor.externalURL is required when harbor.enabled=true and harbor.openshift.enabled=true" .Values.harbor.externalURL }}
+{{- $parsedURL := urlParse $externalURL }}
+{{- $rawHost := required "harbor.externalURL must include a hostname when Harbor is enabled on OpenShift" $parsedURL.host }}
+{{- $routeHost := regexReplaceAll ":\\d+$" $rawHost "" }}
+
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  labels:
+    {{- include "devops-platform.labels" (dict "componentName" "harbor-route" "context" .) | nindent 4 }}
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "harbor" "context" .) }}
+spec:
+  host: {{ $routeHost | quote }}
+  subdomain: ''
+  to:
+    kind: Service
+    name: "harbor"
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None
+
+{{- end }}

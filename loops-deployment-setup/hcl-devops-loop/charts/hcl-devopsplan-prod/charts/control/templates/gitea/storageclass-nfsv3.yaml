@@ -1,0 +1,42 @@
+{{- if and .Values.persistence.enabled (eq (include "gitea.persistence.nfsv3.canRenderCustomStorageClass" .) "true") (ne (include "gitea.persistence.nfsv3.targetStorageClassExists" .) "true") -}}
+{{/*
+Licensed Materials - Property of HCL
+(C) Copyright HCL Technologies Ltd. 2026.  All Rights Reserved.
+Note to U.S. Government Users Restricted Rights:
+Use, duplication or disclosure restricted by GSA ADP Schedule Contract
+*/}}
+{{- $sourceStorageClassName := include "gitea.persistence.nfsv3.sourceStorageClassName" . -}}
+{{- $sourceStorageClass := dict -}}
+{{- if and (not .Values.persistence.nfsV3.provisioner) $sourceStorageClassName -}}
+{{- $sourceStorageClass = (lookup "storage.k8s.io/v1" "StorageClass" "" $sourceStorageClassName) | default dict -}}
+{{- end -}}
+{{- $provisioner := .Values.persistence.nfsV3.provisioner | default (get $sourceStorageClass "provisioner") -}}
+{{- $parameters := .Values.persistence.nfsV3.parameters | default dict -}}
+{{- if and (eq (len $parameters) 0) (hasKey $sourceStorageClass "parameters") -}}
+{{- $parameters = (get $sourceStorageClass "parameters") | default dict -}}
+{{- end -}}
+{{- $reclaimPolicy := .Values.persistence.nfsV3.reclaimPolicy | default (get $sourceStorageClass "reclaimPolicy") -}}
+{{- $volumeBindingMode := .Values.persistence.nfsV3.volumeBindingMode | default (get $sourceStorageClass "volumeBindingMode") -}}
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{ include "gitea.persistence.nfsv3.storageClassName" . }}
+  labels:
+    {{- include "gitea.labels" . | nindent 4 }}
+provisioner: {{ $provisioner }}
+{{- if $reclaimPolicy }}
+reclaimPolicy: {{ $reclaimPolicy }}
+{{- end }}
+{{- if $volumeBindingMode }}
+volumeBindingMode: {{ $volumeBindingMode }}
+{{- end }}
+{{- if hasKey $sourceStorageClass "allowVolumeExpansion" }}
+allowVolumeExpansion: {{ get $sourceStorageClass "allowVolumeExpansion" }}
+{{- end }}
+{{- if gt (len $parameters) 0 }}
+parameters:
+  {{- toYaml $parameters | nindent 2 }}
+{{- end }}
+mountOptions:
+  {{- toYaml .Values.persistence.nfsV3.mountOptions | nindent 2 }}
+{{- end -}}

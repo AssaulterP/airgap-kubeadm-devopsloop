@@ -1,0 +1,95 @@
+# DevOps Loop install settings.
+# Edit this file, then run:
+#   ./HCL-loop-K8s-install-from-values.sh
+# Or pass another file:
+#   ./HCL-loop-K8s-install-from-values.sh /path/to/loop-install.values
+
+# External address of the cluster (IP or DNS name).
+DOMAIN=10.83.146.161
+
+# Must be true to accept the license.
+ACCEPT_LICENSE=true
+
+# Chart directory that contains Chart.yaml and values-platform-enable.yaml.
+ROOT_DIR=/home/ec2-user/installers/hclinstallers/hcl-devops-loop
+
+# Platform values file. A relative name is looked up under ROOT_DIR, then the current directory.
+PLATFORM_VALUES_FILE=values-platform-enable.yaml
+
+# My HCL Software license server and pool id.
+LICENSE_SERVER=https://10.83.146.161#skip-tls-verify
+LICENSE_ID=jxtrn6ib
+
+# SMTP. Leave blank if mail is not used yet.
+EMAIL_SERVER_HOST=
+EMAIL_SERVER_PORT=
+EMAIL_FROM_ADDRESS=
+EMAIL_SERVER_USERNAME=""
+EMAIL_SERVER_PASSWORD=""
+EMAIL_SERVER_STARTTLS=false
+EMAIL_SERVER_SMTPS=false
+
+# Docker private registry. Images are pulled as:
+#   ${REGISTRY_HOST}:${REGISTRY_PORT}/${REGISTRY_PROJECT}/<image>:<tag>
+# Port 5000 is part of the image name. The pull secret server must use the same host:port.
+REGISTRY_HOST=registry.devsecops.in
+REGISTRY_PORT=5000
+REGISTRY_PROJECT=loopimages
+REGISTRY_USER=dpr
+REGISTRY_PASSWORD='devops-loop@123'
+
+# Secret name the chart already references. Do not rename unless you also change the chart default.
+IMAGE_PULL_SECRET_NAME=hcl-entitlement-key
+
+# Optional path to the registry CA file on this machine.
+# A self-signed registry still has to be trusted by containerd on every node.
+# docker login on this host does not do that. Example node config:
+#   /etc/containerd/certs.d/registry.devsecops.in:5000/hosts.toml
+REGISTRY_CA_FILE=
+
+# Random string used to generate passwords. Required. Keep the value. It cannot be recovered later.
+PASSWORD_SEED=
+
+# Ingress TLS secret. Leave empty when SELF_SIGNED=true; the script creates devops-loop-tls-secret.
+TLS_CERT_SECRET_NAME=
+SELF_SIGNED=true
+
+# Local Bitnami MongoDB chart directory.
+MONGO_CHART_DIR=/home/ec2-user/installers/infrabinaries/kubernets/packages/rhel/helm/mongodb
+MONGO_CHART_VERSION=14.13.0
+MONGO_IMAGE_TAG=6.0
+# Image name inside the registry project above. The script builds:
+#   ${REGISTRY_HOST}:${REGISTRY_PORT}/${REGISTRY_PROJECT}/${MONGO_IMAGE_REPO}:${MONGO_IMAGE_TAG}
+# which is registry.devsecops.in:5000/loopimages/mongodb:6.0
+MONGO_IMAGE_REPO=mongodb
+MONGO_HELM_RELEASE_NAME=devops-loop-mongo
+MONGO_NAMESPACE=
+MONGO_PVC_SIZE=20Gi
+MONGO_ADDITIONAL_INSTALL_OPTIONS=
+
+# Storage classes.
+RWX_STORAGE_CLASS=nfs-provisioner
+RWO_STORAGE_CLASS=nfs-provisioner
+
+# AppScan.
+APP_SCAN_ENABLED=true
+APPSCAN_EXTERNAL_URL=https://ip-10-83-146-152.ec2.internal.as360
+
+# Harbor. Leave false unless the S3 secret already exists.
+HARBOR_ENABLED=false
+HARBOR_S3_BUCKET=
+HARBOR_S3_REGION=
+HARBOR_S3_ENDPOINT=
+HARBOR_TRIVY_STORAGE_CLASS=
+HARBOR_OIDC_ADMIN_GROUP=
+
+# Release.
+NAMESPACE=devops-loop
+HELM_NAME=devops-loop
+LOOP_CHART_VERSION=2.0.200
+
+# Optional extra helm flags, for example: --set harbor.enabled=false
+ADDITIONAL_HELM_OPTIONS=""
+
+# Only used when the Velocity subchart is enabled.
+VELOCITY_PATH=

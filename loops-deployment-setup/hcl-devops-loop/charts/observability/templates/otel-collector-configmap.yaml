@@ -1,0 +1,15 @@
+{{- /*
+  OTel Collector config built from otelCollector.exporters / pipelines
+  merged on top of otel-collector.config. Consumed by the upstream
+  subchart's Deployment (configMap.create: false).
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "observability.otelConfigMapName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+data:
+  relay: |
+    {{- include "observability.otelConfig" . | nindent 4 }}

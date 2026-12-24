@@ -1,0 +1,99 @@
+{{- if and .Values.enabled .Values.dataPrepper.enabled -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "observability.fullname" . }}-data-prepper
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+    app.kubernetes.io/component: data-prepper
+spec:
+  {{- if eq (include "observability.opensearchIngestionEnabled" .) "true" }}
+  replicas: {{ .Values.dataPrepper.replicaCount }}
+  {{- else }}
+  replicas: 0
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "observability.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: data-prepper
+  template:
+    metadata:
+      labels:
+        {{- include "observability.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: data-prepper
+    spec:
+      serviceAccountName: {{ include "observability.serviceAccountName" . }}
+      initContainers:
+        - name: init-config
+          image: alpine:latest
+          command: ['sh', '-c']
+          args:
+            - |
+              apk add --no-cache gettext
+              envsubst < /config-template/pipelines.yaml > /config/pipelines.yaml
+              cp /config-template/data-prepper-config.yaml /config/data-prepper-config.yaml
+          env:
+            - name: OPENSEARCH_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "observability.opensearchSecret" . }}
+                  key: {{ .Values.opensearch.usernameKey }}
+            - name: OPENSEARCH_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "observability.opensearchSecret" . }}
+                  key: {{ .Values.opensearch.passwordKey }}
+          volumeMounts:
+            - name: config-template
+              mountPath: /config-template
+            - name: config
+              mountPath: /config
+      containers:
+        - name: data-prepper
+          {{- if .Values.dataPrepper.image.repository }}
+          image: "{{ .Values.dataPrepper.image.repository }}:{{ .Values.dataPrepper.image.tag }}"
+          {{- else if .Values.global.imageRegistry }}
+          image: "{{ .Values.global.imageRegistry }}/{{ .Values.dataPrepper.image.name }}:{{ .Values.dataPrepper.image.tag }}"
+          {{- else }}
+          image: "{{ .Values.dataPrepper.image.name }}:{{ .Values.dataPrepper.image.tag }}"
+          {{- end }}
+          imagePullPolicy: {{ .Values.dataPrepper.image.pullPolicy }}
+          ports:
+            - name: otlp
+              containerPort: {{ .Values.dataPrepper.ports.otlp }}
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: {{ .Values.dataPrepper.ports.otlp }}
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          env:
+            - name: OPENSEARCH_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "observability.opensearchSecret" . }}
+                  key: {{ .Values.opensearch.usernameKey }}
+            - name: OPENSEARCH_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "observability.opensearchSecret" . }}
+                  key: {{ .Values.opensearch.passwordKey }}
+          volumeMounts:
+            - name: config
+              mountPath: /usr/share/data-prepper/pipelines/pipelines.yaml
+              subPath: pipelines.yaml
+            - name: config
+              mountPath: /usr/share/data-prepper/config/data-prepper-config.yaml
+              subPath: data-prepper-config.yaml
+          resources:
+            {{- toYaml .Values.dataPrepper.resources | nindent 12 }}
+      volumes:
+        - name: config-template
+          configMap:
+            name: {{ include "observability.fullname" . }}-data-prepper
+        - name: config
+          emptyDir: {}
+{{- end }}

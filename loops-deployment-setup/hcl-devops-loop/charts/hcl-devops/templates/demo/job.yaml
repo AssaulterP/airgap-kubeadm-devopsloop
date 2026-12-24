@@ -1,0 +1,129 @@
+{{- if include "testhub.demo.enabled" . }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    app.kubernetes.io/instance: '{{ .Release.Name }}'
+    app.kubernetes.io/managed-by: '{{ .Release.Service }}'
+    app.kubernetes.io/name: demo
+    app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+    app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+    helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+  name: '{{ .Release.Name }}-demo{{ .Release.Revision }}'
+spec:
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      annotations:
+        productVersion: "11.0.9"
+      labels:
+        app.kubernetes.io/instance: '{{ .Release.Name }}'
+        app.kubernetes.io/managed-by: '{{ .Release.Service }}'
+        app.kubernetes.io/name: demo
+        app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+        app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+        helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/arch
+                operator: In
+                values:
+                - amd64
+      containers:
+      - name: main
+        command:
+        - bash
+        - -c
+        - |
+          ./wait.sh $KEYCLOAK_URL/realms/$REALM_NAME/
+
+          . admin-token.sh
+
+          USER_NAME_FIRST=demo
+          USER_NAME_LAST=user
+          USER_NAME=$USER_NAME_FIRST.$USER_NAME_LAST
+          USER_PASS="$DEMO_USER_PASSWORD"
+
+          . user-create.sh
+
+{{- if not .Values.global.sofySandboxContext }}
+          . user-offline-token.sh
+          NORMAL_USER_TOKEN="$USER_TOKEN"
+{{- end }}
+
+          USER_NAME_FIRST=demo
+          USER_NAME_LAST=admin
+          USER_NAME=$USER_NAME_FIRST.$USER_NAME_LAST
+          USER_GROUPS='["Admins"]'
+          USER_PASS="$DEMO_ADMIN_PASSWORD"
+
+          . user-create.sh
+
+{{- if not .Values.global.sofySandboxContext }}
+          . user-offline-token.sh
+          ADMIN_USER_TOKEN="$USER_TOKEN"
+
+          APISERVER=https://kubernetes.default.svc
+          SERVICEACCOUNT=/var/run/secrets/kubernetes.io/serviceaccount
+          NAMESPACE=$(cat ${SERVICEACCOUNT}/namespace)
+          TOKEN=$(cat ${SERVICEACCOUNT}/token)
+
+          CURL_CA_BUNDLE=${SERVICEACCOUNT}/ca.crt curl -si -o /dev/null -X PATCH \
+            --header "Authorization: Bearer ${TOKEN}" \
+            --header 'Content-Type: application/apply-patch+yaml' \
+            "${APISERVER}/api/v1/namespaces/${NAMESPACE}/secrets/{{ .Release.Name }}-demo-token?fieldManager={{ .Release.Name }}-demo{{ .Release.Revision }}" \
+            --data-binary @- <<EOF
+          kind: Secret
+          apiVersion: v1
+          metadata:
+            name: {{ .Release.Name }}-demo-token
+          type: Opaque
+          data:
+            user-token: $(base64 -w0 <<< "$NORMAL_USER_TOKEN")
+            admin-token: $(base64 -w0 <<< "$ADMIN_USER_TOKEN")
+          EOF
+{{- end }}
+        env:
+{{- template "testhub.container.keycloak-init-sh-env" $ }}
+        - name: CLIENT_ID
+          value: testserver
+        - name: CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: oauth-client-secret
+              name: '{{ .Release.Name }}-core'
+        - name: DEMO_USER_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: user-password
+              name: '{{ .Release.Name }}-demo'
+        - name: DEMO_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: admin-password
+              name: '{{ .Release.Name }}-demo'
+{{- template "testhub.container.keycloak-init-sh-trailer" $ }}
+{{- template "testhub.volumeMounts.kube-api-access" }}
+{{- if include "testhub.hclImagePullSecret" . }}
+      imagePullSecrets:
+      - name: '{{ include "testhub.hclImagePullSecret" . }}'
+{{- end }}
+      initContainers:
+{{- template "testhub.initContainers.core-isready" $ }}
+      restartPolicy: Never
+      hostIPC: false
+      hostNetwork: false
+      hostPID: false
+{{- template "testhub.pod.security-context" $ }}
+      serviceAccountName: '{{ .Release.Name }}-demo'
+      volumes:
+      - name: ca-bundle
+        configMap:
+          name: '{{ .Release.Name }}-trust-ca-bundle'
+{{- template "testhub.volumes.kube-api-access" }}
+{{- template "testhub.volumes.keycloak-init-sh" $ }}
+{{- end }}

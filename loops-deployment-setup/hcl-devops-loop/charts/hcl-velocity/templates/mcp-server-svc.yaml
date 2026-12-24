@@ -1,0 +1,19 @@
+{{- if .Values.mcpEnabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: accelerate-mcp-server
+  labels:
+    {{- include "acc.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - port: 5000
+      targetPort: 5000
+      protocol: TCP
+      name: http
+  selector:
+    {{- $vars := merge (dict) . -}}
+    {{- $_ := set $vars "accService" "accelerate-mcp-server" -}}
+    {{- include "acc.selector" $vars | nindent 4 }}
+{{- end }}

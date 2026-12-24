@@ -1,0 +1,46 @@
+{{- if .Values.enabled -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-dashboard-init-v2
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+  labels:
+    app.kubernetes.io/name: dashboard-init
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: Helm
+spec:
+  template:
+    metadata:
+      labels:
+        app: dashboard-init
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: setup-job
+          image: curlimages/curl:latest
+          command: ["/bin/sh", "/scripts/setup.sh"]
+
+          env:
+            - name: OSD_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-hcl-devopsplan-prod-opensearch
+                  key: opensearch-username
+            - name: OSD_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-hcl-devopsplan-prod-opensearch
+                  key: opensearch-password
+
+          volumeMounts:
+            - name: script-volume
+              mountPath: /scripts
+      volumes:
+        - name: script-volume
+          configMap:
+            name: {{ .Release.Name }}-dashboard-setup-script
+            defaultMode: 0755
+{{- end }}

@@ -1,0 +1,21 @@
+dependencies:
+- name: postgresql
+  repository: oci://docker-hub.us-artifactory1.nonprod.hclpnp.com/bitnamicharts
+  version: 16.7.27
+- name: postgresql-ha
+  repository: oci://docker-hub.us-artifactory1.nonprod.hclpnp.com/bitnamicharts
+  version: 16.3.2
+- name: redis-cluster
+  repository: oci://docker-hub.us-artifactory1.nonprod.hclpnp.com/bitnamicharts
+  version: 10.2.9
+- name: redis
+  repository: oci://docker-hub.us-artifactory1.nonprod.hclpnp.com/bitnamicharts
+  version: 19.6.4
+- name: valkey-cluster
+  repository: oci://docker-hub.us-artifactory1.nonprod.hclpnp.com/bitnamicharts
+  version: 3.0.24
+- name: valkey
+  repository: oci://docker-hub.us-artifactory1.nonprod.hclpnp.com/bitnamicharts
+  version: 3.0.31
+digest: sha256:a9d6fa28648f64d705ae5c0c4747ae95f27e9fad6ec71776efa12e68e85e31ae
+generated: "2026-06-11T12:01:09.606310025-04:00"

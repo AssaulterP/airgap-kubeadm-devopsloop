@@ -1,0 +1,160 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  labels:
+    app.kubernetes.io/instance: '{{ .Release.Name }}'
+    app.kubernetes.io/managed-by: '{{ .Release.Service }}'
+    app.kubernetes.io/name: ssocloak
+    app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+    app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+    helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+  name: '{{ print .Release.Name "-ssocloak" | trunc 20 | trimSuffix "-" }}'
+spec:
+  podManagementPolicy: OrderedReady
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: '{{ .Release.Name }}'
+      app.kubernetes.io/name: ssocloak
+      app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+  serviceName: '{{ print .Release.Name "-ssocloak" | trunc 20 | trimSuffix "-" }}-headless'
+  template:
+    metadata:
+      annotations:
+        productVersion: "11.0.9"
+      labels:
+        app.kubernetes.io/instance: '{{ .Release.Name }}'
+        app.kubernetes.io/managed-by: '{{ .Release.Service }}'
+        app.kubernetes.io/name: ssocloak
+        app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+        app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+        helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/arch
+                operator: In
+                values:
+                - amd64
+{{- if .Values.priorityClassName }}
+      priorityClassName: '{{ .Values.priorityClassName }}'
+{{- end }}
+      containers:
+      - name: main
+        image: '{{ (default (default (ternary (regexReplaceAll .Values.sofy.imageRegistryRegex .Values.global.hclImageRegistry .Values.sofy.imageRegistryRepl) .Values.imageRegistry .Values.global.sofySolutionContext) .Values.global.imageRegistry) .Values.keycloak.registry) }}/{{ regexReplaceAll .Values.imageRepoRegex .Values.keycloak.image .Values.imageRepoRepl }}'
+        imagePullPolicy: IfNotPresent
+        args:
+          - start
+          - --optimized
+          - --spi-connections-jpa-default-migration-strategy=update
+          - --proxy-headers={{ .Values.keycloak.proxyHeaders }}
+          - --http-enabled=true
+          - --tls-hostname-verifier={{ .Values.keycloak.truststoreFileHostnameVerificationPolicy }}
+          - --spi-login-protocol-openid-connect-legacy-logout-redirect-uri=true
+        env:
+{{- if .Values.ingress.proxy.addresses }}
+        - name: KC_PROXY_TRUSTED_ADDRESSES
+          value: '{{ .Values.ingress.proxy.addresses }}'
+{{- end }}
+        - name: KC_DB_URL_HOST
+          value: '{{ tpl .Values.postgresql.hostname . }}'
+        - name: KC_DB_URL_DATABASE
+          value: keycloak
+        - name: KC_DB_URL_PORT
+          value: '{{ tpl .Values.postgresql.port . }}'
+        - name: KC_DB_USERNAME
+          value: keycloak
+        - name: KC_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: postgresql-password
+              name: '{{ .Release.Name }}-keycloak'
+        - name: KC_BOOTSTRAP_ADMIN_USERNAME
+          value: '{{ .Values.keycloak.username }}'
+        - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: password
+              name: '{{ .Release.Name }}-keycloak'
+{{- if .Values.global.sofySolutionContext }}
+        - name: SOLUTION_DOMAIN
+          valueFrom:
+            configMapKeyRef:
+              key: HOST
+              name: '{{ .Release.Name }}-domain'
+        - name: INGRESS_DOMAIN
+          value: '{{ .Values.sofy.serviceName }}.$(SOLUTION_DOMAIN)'
+{{- else }}
+        - name: INGRESS_DOMAIN
+          value: '{{ .Values.global.domain }}'
+{{- end }}
+        - name: KC_HOSTNAME
+          value: '$(INGRESS_DOMAIN)'
+        - name: JAVA_OPTS_APPEND
+          value: '-Djgroups.dns.query={{ print .Release.Name "-ssocloak" | trunc 20 | trimSuffix "-" }}-headless.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain }}'
+        ports:
+        - containerPort: 8080
+          name: http
+          protocol: TCP
+        - containerPort: 8443
+          name: https
+          protocol: TCP
+        - containerPort: 9000
+          name: management
+          protocol: TCP
+        startupProbe:
+          failureThreshold: 60
+          httpGet:
+            path: '{{ .Values.keycloak.path }}/health/live'
+            port: management
+          initialDelaySeconds: 15
+          periodSeconds: 5
+          timeoutSeconds: 1
+        readinessProbe:
+          httpGet:
+            path: '{{ .Values.keycloak.path }}/health/ready'
+            port: management
+          initialDelaySeconds: 10
+          timeoutSeconds: 1
+        livenessProbe:
+          httpGet:
+            path: '{{ .Values.keycloak.path }}/health/live'
+            port: management
+          initialDelaySeconds: 0
+          timeoutSeconds: 5
+{{- if .Values.keycloak.resources }}
+        resources: {{- toYaml .Values.keycloak.resources | nindent 10 }}
+{{- end }}
+{{- template "testhub.container.security-context" .Values.containerSecurityContext }}
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        - name: keycloak-tmp
+          mountPath: /opt/keycloak/data/tmp
+        - name: trust-store
+          mountPath: /etc/pki/java/cacerts
+          subPath: cacerts
+{{- if include "testhub.hclImagePullSecret" . }}
+      imagePullSecrets:
+      - name: '{{ include "testhub.hclImagePullSecret" . }}'
+{{- end }}
+      hostIPC: false
+      hostNetwork: false
+      hostPID: false
+      initContainers:
+{{- template "testhub.initContainers.pg-isready" (merge (dict "dbName" "keycloak" "secret" (printf "%s-keycloak" .Release.Name)) .) }}
+{{- template "testhub.pod.security-context" $ }}
+      serviceAccountName: '{{ print .Release.Name "-ssocloak" | trunc 20 | trimSuffix "-" }}'
+      terminationGracePeriodSeconds: 60
+      volumes:
+      - name: secrets
+        secret:
+          secretName: '{{ .Release.Name }}-keycloak'
+      - name: tmp
+        emptyDir: {}
+      - name: keycloak-tmp
+        emptyDir: {}
+{{- template "testhub.volumes.trust-store" $ }}

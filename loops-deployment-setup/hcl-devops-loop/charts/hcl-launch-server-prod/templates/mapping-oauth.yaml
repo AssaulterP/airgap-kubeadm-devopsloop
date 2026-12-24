@@ -1,0 +1,19 @@
+{{- if (.Capabilities.APIVersions.Has "getambassador.io/v2") }}
+{{- if (((.Values.global).platform).enabled) }}
+{{- include "sch.config.init" (list . "hcl-launch-server.sch.chart.config.values") -}}
+{{- $fullName := include "sch.names.fullName" (list .) -}}
+apiVersion: getambassador.io/v2
+kind: Mapping
+metadata:
+  name: {{ $fullName }}-oauth
+  labels:
+{{ include "sch.metadata.labels.standard" (list . "mapping") | indent 4 }}
+spec:
+  host: {{ .Values.global.domain }}
+  prefix: /.well-known/oauth-protected-resource/deploy/mcp
+  rewrite: {{ .Values.ingress.path }}/.well-known/oauth-protected-resource/mcp
+  bypass_auth: true
+  timeout_ms: 0
+  service: http://{{ $fullName }}:8080
+{{- end }}
+{{- end }}

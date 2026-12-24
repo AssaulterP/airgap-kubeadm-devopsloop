@@ -1,0 +1,163 @@
+{{- if (.Capabilities.APIVersions.Has "route.openshift.io/v1") }}
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  labels:
+    {{- include "devops-platform.labels" (dict "componentName" "mcploop-route" "context" .) | nindent 4 }}
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "mcploop-root-route" "context" .) }}
+spec:
+  host: {{ .Values.global.domain | quote }}
+  path: {{ .Values.mcploop.ingress.path | quote }}
+  subdomain: ''
+  to:
+    kind: Service
+    name: {{ include "devops-platform.componentFullname" (dict "componentName" "mcploop" "context" .) }}
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    {{- $certSecretName := .Values.global.ibmCertSecretName | default .Values.global.hclCertSecretName }}
+    {{ if $certSecretName }}
+    key: {{ index (lookup "v1" "Secret" .Release.Namespace .Values.global.ibmCertSecretName).data "tls.key" | b64dec | quote }}
+    certificate: {{ index (lookup "v1" "Secret" .Release.Namespace .Values.global.ibmCertSecretName).data "tls.crt" | b64dec | quote }}
+    {{- $caCert := index (lookup "v1" "Secret" .Release.Namespace .Values.global.ibmCertSecretName).data "ca.crt" -}}
+    {{- if $caCert }}
+    caCertificate: {{ $caCert | b64dec | quote }}
+    {{- end }}
+    {{- end }}
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None
+
+---
+# Additional Mapping for OAuth-protected resource.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  labels:
+    {{- include "devops-platform.labels" (dict "componentName" "mcploop-route-oauth" "context" .) | nindent 4 }}
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "mcploop-oauth" "context" .) }}
+spec:
+  host: {{ .Values.global.domain | quote }}
+  path: /.well-known/oauth-protected-resource/loop/mcp
+  subdomain: ''
+  to:
+    kind: Service
+    name: {{ include "devops-platform.componentFullname" (dict "componentName" "mcploop" "context" .) }}
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    {{- $certSecretName := .Values.global.ibmCertSecretName | default .Values.global.hclCertSecretName }}
+    {{ if $certSecretName }}
+    key: {{ index (lookup "v1" "Secret" .Release.Namespace .Values.global.ibmCertSecretName).data "tls.key" | b64dec | quote }}
+    certificate: {{ index (lookup "v1" "Secret" .Release.Namespace .Values.global.ibmCertSecretName).data "tls.crt" | b64dec | quote }}
+    {{- $caCert := index (lookup "v1" "Secret" .Release.Namespace .Values.global.ibmCertSecretName).data "ca.crt" -}}
+    {{- if $caCert }}
+    caCertificate: {{ $caCert | b64dec | quote }}
+    {{- end }}
+    {{- end }}
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None
+
+---
+#Additional Mapping for Claude desktop client
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  labels:
+    {{- include "devops-platform.labels" (dict "componentName" "claude" "context" .) | nindent 4 }}
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "claude" "context" .) }}
+  annotations:
+    haproxy.router.openshift.io/rewrite-target: /auth/realms/devops-automation/.well-known/oauth-authorization-server
+spec:
+  host: {{ .Values.global.domain | quote }}
+  path: /.well-known/oauth-authorization-server/auth/realms/devops-automation
+  subdomain: ''
+  to:
+    kind: Service
+    name: '{{ print .Release.Name "-ssocloak" | trunc 20 | trimSuffix "-" }}-http'
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    {{- $certSecretName := .Values.global.ibmCertSecretName | default .Values.global.hclCertSecretName }}
+    {{ if $certSecretName }}
+    key: {{ index (lookup "v1" "Secret" .Release.Namespace .Values.global.ibmCertSecretName).data "tls.key" | b64dec | quote }}
+    certificate: {{ index (lookup "v1" "Secret" .Release.Namespace .Values.global.ibmCertSecretName).data "tls.crt" | b64dec | quote }}
+    {{- $caCert := index (lookup "v1" "Secret" .Release.Namespace .Values.global.ibmCertSecretName).data "ca.crt" -}}
+    {{- if $caCert }}
+    caCertificate: {{ $caCert | b64dec | quote }}
+    {{- end }}
+    {{- end }}
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None
+
+---
+## Additional Mapping for Claude client
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  labels:
+    {{- include "devops-platform.labels" (dict "componentName" "claude-route" "context" .) | nindent 4 }}
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "claude-route" "context" .) }}
+  annotations:
+    haproxy.router.openshift.io/rewrite-target: /auth/realms/devops-automation/.well-known/openid-configuration
+spec:
+  host: {{ .Values.global.domain | quote }}
+  path: /.well-known/openid-configuration/auth/realms/devops-automation
+  subdomain: ''
+  to:
+    kind: Service
+    name: '{{ print .Release.Name "-ssocloak" | trunc 20 | trimSuffix "-" }}-http'
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    {{- $certSecretName := .Values.global.ibmCertSecretName | default .Values.global.hclCertSecretName }}
+    {{ if $certSecretName }}
+    key: {{ index (lookup "v1" "Secret" .Release.Namespace .Values.global.ibmCertSecretName).data "tls.key" | b64dec | quote }}
+    certificate: {{ index (lookup "v1" "Secret" .Release.Namespace .Values.global.ibmCertSecretName).data "tls.crt" | b64dec | quote }}
+    {{- $caCert := index (lookup "v1" "Secret" .Release.Namespace .Values.global.ibmCertSecretName).data "ca.crt" -}}
+    {{- if $caCert }}
+    caCertificate: {{ $caCert | b64dec | quote }}
+    {{- end }}
+    {{- end }}
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None
+
+---
+# Additional Mapping for Claude Client Registration
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  labels:
+    {{- include "devops-platform.labels" (dict "componentName" "claude-reg" "context" .) | nindent 4 }}
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "claude-reg" "context" .) }}
+spec:
+  host: {{ .Values.global.domain | quote }}
+  path: /auth/realms/devops-automation/clients-registrations/openid-connect
+  subdomain: ''
+  to:
+    kind: Service
+    name: {{ include "devops-platform.componentFullname" (dict "componentName" "mcploop" "context" .) }}
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    {{- $certSecretName := .Values.global.ibmCertSecretName | default .Values.global.hclCertSecretName }}
+    {{ if $certSecretName }}
+    key: {{ index (lookup "v1" "Secret" .Release.Namespace .Values.global.ibmCertSecretName).data "tls.key" | b64dec | quote }}
+    certificate: {{ index (lookup "v1" "Secret" .Release.Namespace .Values.global.ibmCertSecretName).data "tls.crt" | b64dec | quote }}
+    {{- $caCert := index (lookup "v1" "Secret" .Release.Namespace .Values.global.ibmCertSecretName).data "ca.crt" -}}
+    {{- if $caCert }}
+    caCertificate: {{ $caCert | b64dec | quote }}
+    {{- end }}
+    {{- end }}
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None
+{{- end }}

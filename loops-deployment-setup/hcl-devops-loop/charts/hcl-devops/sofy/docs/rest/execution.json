@@ -1,0 +1,1133 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Execution",
+    "description": "This is a public API. Test execution and resource management APIs.",
+    "license": {
+      "name": "Licensed Materials - Property of IBM and/or HCL.  (c) Copyright HCL Technologies Ltd. 2018, 2025.  All Rights Reserved."
+    },
+    "version": "11.0.9"
+  },
+  "tags": [
+    {
+      "name": "Execution Automation",
+      "description": "Automate test execution as part of your DevOps pipelines."
+    }
+  ],
+  "paths": {
+    "/test/rest/projects/{projectId}/executions/": {
+      "get": {
+        "tags": [
+          "Execution Automation"
+        ],
+        "summary": "Query executions",
+        "description": "Returns executions matching the specified query prameters.\n\nExamples,\n\n1. /rest/projects/***$projectId***/executions/\n  \n    Returns all executions with status RUNNING,IN_TRANSITION,SCHEDULED, or STOPPING.\n\n2. /rest/projects/***$projectId***/executions/?asset.externalType=APISUITE,APISTUB&execution.status=RUNNING\n\n    Returns all executions with status RUNNING and have asset typp APISUITE or APISTUB. \n",
+        "operationId": "getRecentExecution",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "description": "The project ***id***",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scheduledDateBefore",
+            "in": "query",
+            "description": "Filter executions with a expected start date before the specified date ((2024-08-22T15:00:25Z)).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scheduledDateAfter",
+            "in": "query",
+            "description": "Filter executions with a expected start date after the specified date ((2024-08-22T15:00:25Z)).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "completionDateBefore",
+            "in": "query",
+            "description": "Filter executions with a completion date before the specified date ((2024-08-22T15:00:25Z)).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "completionDateAfter",
+            "in": "query",
+            "description": "Filter executions with a completion date before the specified date ((2024-08-22T15:00:25Z)).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "completionDateNotSetOrAfter",
+            "in": "query",
+            "description": "Filter executions with a completion date, if set, after the specified date ((2024-08-22T15:00:25Z)).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "asset.externalType",
+            "in": "query",
+            "description": "Filter by the testAsset external type.  Comma delimited for multiple values (APISUITE,APITEST,APISTUB,COMPOUND,VUSCHEDULE,RATESCHEDULE,UI,AFTSUITE).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "asset.id",
+            "in": "query",
+            "description": "Filter by the testAsset asset id.  Comma delimited for multiple values.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "asset.path",
+            "in": "query",
+            "description": "Filter by the testAsset repository path.  Comma delimited for multiple values.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "execution.status",
+            "in": "query",
+            "description": "Filter by execution status.  By default, only active executions are shown.  ***ALL*** can be used to match every status.  Comma delimited for multiple values.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "UNCLAIMED,RUNNING,IN_TRANSITION,SCHEDULED,STOPPING"
+            },
+            "example": "RUNNING,SCHEDULED"
+          },
+          {
+            "name": "environment",
+            "in": "query",
+            "description": "Filter by environment name.  Comma delimited for multiple values (testSystem, fvtEnv, etc).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "Filter executions containing label ***tag***.  Comma delimited for multiple values.  If multiple are specified, execution must contain all the label tags.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "description": "Include additional information about the execution.  Possible values, 'data'.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "The ***executionId*** does not exist or was previously deleted"
+          },
+          "200": {
+            "description": "List of execution resources",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Execution"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Execution Automation"
+        ],
+        "summary": "Starts an execution",
+        "description": "## Description\nSubmits a request to start an execution using the posted specification.\nUpon successful acceptance, the response will contain a Location header URL which \ncontains an execution resource.  The execution resource contains a URI reference to a \nresult resource which can be used to monitor execution progress.  \n## Prerequisites\n- Existing project configured with test assets\n- User authentication token for security\n- The projectId and execution specification json\n  - Hint, use the browser's development tools network tab to see actual submitted json \n\n## Authentication\nThe server APIs are protected using an oauth2 provider.  Accessing the APIs outside the browser requires use of a user offline token.\n\nTo obtain an offline token\n- Use a browser and login to the main server page\n- In the upper-right corner, select ***User Icon***->***Create Token***\n- Copy the token and save it in a secure location\n\nThe offline token can be used to generate an access token which is shown in the example.\n\n## Example\n\nThe following uses a bash command to launch an execution.  \n\n### Example 1, basic example using all defaults\n````\nPROJECT_ID=UNSET_PROJECT_ID; \\\nBRANCH=main; \\\nASSET_PATH=\"UNSET_ASSET_PATH\"; \\\nif [ -n \"$OFFLINE_TOKEN\" ] && [[ \"$PROJECT_ID\" != *\"UNSET\"* ]] && [[ \"$TEST_HUB_URL\" != *\"UNSET\"* ]] && [[ \"$ASSET_PATH\" != *\"UNSET\"* ]]; then \\\n  CURL_CMD=\"curl -k\"; \\\n  echo \"Getting access token from https://tp-91259-hcl.tp-k8s.nonprod.hclpnp.com/test/rest/tokens/\"; \\\n  access_token=$($CURL_CMD -H \"Accept: application/json\" \\\n  -d refresh_token=$OFFLINE_TOKEN https://tp-91259-hcl.tp-k8s.nonprod.hclpnp.com/test/rest/tokens/ | grep -oP '\"access_token\"\\s*:\\s*\"\\K[^\"]*'); \\\n  POST='{\"testAsset\": {\"revision\": \"'$BRANCH'\", \"name\": \"'$ASSET_PATH'\"},\"offlineToken\": \"'$OFFLINE_TOKEN'\"}'; \\\n  echo \"Posting execution to https://tp-91259-hcl.tp-k8s.nonprod.hclpnp.com/test/rest/projects/$PROJECT_ID/executions/\"; \\\n  execution_rsc=$($CURL_CMD -H \"Content-Type: application/json\" -H \"Authorization: Bearer $access_token\" \\\n        -d \"$POST\" https://tp-91259-hcl.tp-k8s.nonprod.hclpnp.com/test/rest/projects/$PROJECT_ID/executions/); \\\n  echo $execution_rsc; \\\nelse \\\n  echo \"OFFLINE_TOKEN env variable is not set (UI->Account->Create Token) or PROJECT_ID/ASSET_PATH is not set\"; \\\nfi\n````\n\nsubstituting with example values \n````\nPROJECT_ID=1150; \\\nBRANCH=master; \\\nASSET_PATH=\"SettingsFVT/Compound Tests/VerifyCloudCompoundTest.testsuite\"; \\\n````\n      \noutput\n````\n{\"id\":\"1cee02cb-9a89-4175-acef-6af120497476\",\"result\":{\"ref\":\"https://tp-91259-hcl.tp-k8s.nonprod.hclpnp.com/test/rest/projects/1150/results/2451\",\"id\":\"2451\"}}\n````\n\n## Browser name\n\nIf required, a browser name can be passed as a value within the advanced settings configuration. For example:\n````\n\"advancedSettings\": {\n  \"configuration\": {\n    \"constraints\": \"browser=edge\"\n  }\n}\n````\n\n\n## Result Properties\n\nIf required, result properties can be passed as values within the advanced settings configuration. \nAny setting of the form 'result.property.PROPERTY_NAME=PROPERTY_VALUE' will create a result with a property PROPERTY_NAME=PROPERTY_VALUE. For example:\n````\n\"advancedSettings\": {\n  \"configuration\": {\n    \"result.property.buildId\": \"3.0.2.v20263045\"\n  }\n}\n````\ncreates a result with property ***buildId=3.0.2.v20263045***.\n\n## External References\n\nThe following is a quick reference to the external references used in the ***execution*** API.\nFor the latest updates and additional details see the documentation for each API. \n\n#### testAsset\n\nTo see the list of possible executable tests use the ***test asset management*** API \n\n- /rest/projects/***$projectId***/assets/?assetTypes=EXECUTABLE&revision=***$revision***&deployable=true\n  - projectId - The project ID\n  - revision - The branch name of the test asset (main, etc)\n- Response\n  - testAsset('id') one of JSON path content[*].id or\n  - testAsset('name') one of JSON path content[*].name\n\n#### secretsCollection\n\nTo see the list of possible secrets use the ***secrets*** API\n\n- /rest/projects/***$projectId***/secrets/?type=ENVIRONMENT\n  - projectId - The project ID\n- Response\n  - environment.secretsCollection one of JSON path data[*].id or data[*].name\n\n#### DataSource\n\nTo see the list of data-sources used in any particular  test\n\n- /rest/projects/***$projectId***/assets/***$assetId***/***$revision***/dependencies/?assetTypes=dataset\n  - projectId - The project ID\n  - assetId - The asset id of the test\n  - revision - The branch name of the test asset (main, etc)\n- Response\n  - DataSource.assetId one of JSON path content[*].id\n\n#### DataSourceReplacement\n\nTo see the list of compatible data source replacements given a data source identified by ***assetId***\n \n- /rest/projects/***$projectId***/datasets/?branch=***$revision***&assetId=***$DataSourceAssetId***&findSwaps=true\n  - projectId - The project ID\n  - revision - The branch name of the test asset (main, etc)\n  - DataSourceAssetId - The assetId of a data-source\n- Response\n  - datasetId one of JSON path data[*].datasetId\n\n#### AgentOverride\n\nTo see the list of possible performance agent replacements use the ***execution*** API\n\n- /rest/projects/***$projectId***/agents?normalize=true\n  - projectId - The project ID\n- Response\n  - agentId one of JSON path [*].id\n  - agentHostname one of JSON path [*].hostName\n\n#### ClusterExecution\n\nTo see the list of possible clusters for execution use the ***kubernetes cluster management*** API\n\n- /rest/projects/***$projectId***/clusters\n  - projectId - The project ID\n- Response\n  - clusterExecution.id one of JSON path [*].id\n  \n#### ApiAgentExecution\n\nTo see the list of possible API agents for virtual service execution use the ***virtualization management*** API\n\n- /rest/projects/***$projectId***/virtualization/apiagents\n  - projectId - The project ID\n- Response\n  - apiAgentExecution.id one of JSON path [*].id\n\n#### DtrAgentExecution\n\nTo see the list of possible DevOps Test Runtime agents for Server Test or Suite executions use the ***DevOps Test Runtime Agents Management*** API\n\n  - /rest/projects/***$projectId***/dtragents\n    - projectId - The project ID\n  - Response\n    - dtrAgentExecution.name one of JSON path [*].name\t\t\n    \n",
+        "operationId": "createExecution",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "description": "The project ***id***",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Start an execution. Search 'REST Services' in server product documentation for examples and authentication details.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExecutionSpecification",
+                "example": {
+                  "testAsset": {
+                    "revision": "main",
+                    "name": "MyProject/Tests/hello-world.dtx.yaml"
+                  },
+                  "offlineToken": "eyJABCDE.eyJvwxyz",
+                  "advancedSettings": {
+                    "configuration": {
+                      "constraints": "browser=edge"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized user.  Ensure user is member of project and authorization headers are correct."
+          },
+          "201": {
+            "description": "An execution was created.  See Execution resource.",
+            "headers": {
+              "Location": {
+                "description": "The URI of the execution resource",
+                "required": true,
+                "style": "simple",
+                "schema": {}
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Execution"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Execution Automation"
+        ],
+        "summary": "Stops one or more executions",
+        "description": "Stops or cancels multiple executions that are active or scheduled in the future.\n",
+        "operationId": "stopExecutions",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "description": "The project ***id***",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "stopTimeoutSecs",
+            "in": "query",
+            "description": "Stop grace period before hard stopping the executions, default 30 seconds.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 30
+            }
+          },
+          {
+            "name": "captureResults",
+            "in": "query",
+            "description": "Whether the results should be fully captured, default true.",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true
+            }
+          },
+          {
+            "name": "executeFinallyBlock",
+            "in": "query",
+            "description": "Whether to execute any finally blocks tests, default true.",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json-patch+json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonPatch"
+              },
+              "example": [
+                {
+                  "op": "remove",
+                  "path": "ca2ffb69-fs8a-16ed-953b-11074611bb59"
+                },
+                {
+                  "op": "remove",
+                  "path": "aa1ffb69-8a12-46ee-953b-21074611bb51"
+                },
+                {
+                  "op": "remove",
+                  "path": "ba2fab69-668a-59ef-953b-31074611bb52"
+                }
+              ]
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "422": {
+            "description": "One or more executions were not found",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The request to stop executions was accepted and is being processed",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/test/rest/projects/{projectId}/executions/{executionId}/status": {
+      "patch": {
+        "tags": [
+          "Execution Automation"
+        ],
+        "summary": "Updates the execution status",
+        "description": "Updates the execution status.  Intended for internal use.  To stop a run use DELETE /executions/executionId API.",
+        "operationId": "patchStatus",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "description": "The project ***id***",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "executionId",
+            "in": "path",
+            "description": "The execution ***id***",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExecStatus"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "404": {
+            "description": "The ***executionId*** does not exist or was previously deleted"
+          },
+          "204": {
+            "description": "The status was updated"
+          }
+        }
+      }
+    },
+    "/test/rest/projects/{projectId}/executions/{executionId}": {
+      "get": {
+        "tags": [
+          "Execution Automation"
+        ],
+        "summary": "Gets an execution",
+        "description": "Returns the execution resource with an id of ***executionId***\n",
+        "operationId": "getExecution",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "description": "The project ***id***",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "executionId",
+            "in": "path",
+            "description": "The execution ***id***",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "description": "Include additional information about the execution.  Possible values, 'data'.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "data"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "An execution resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Execution"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The ***executionId*** does not exist or was previously deleted"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Execution Automation"
+        ],
+        "summary": "Stops an execution",
+        "description": "Stops an active execution or cancels an execution scheduled in the future.\n",
+        "operationId": "stopExecution",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "description": "The project ***id***",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "executionId",
+            "in": "path",
+            "description": "The execution ***id***",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "stopTimeoutSecs",
+            "in": "query",
+            "description": "Stop grace period before hard stopping the execution, default 30 seconds.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 30
+            }
+          },
+          {
+            "name": "captureResults",
+            "in": "query",
+            "description": "Whether the results should be fully captured, default true.",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true
+            }
+          },
+          {
+            "name": "executeFinallyBlock",
+            "in": "query",
+            "description": "Whether to execute any finally blocks in the test, default true.",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "The ***executionId*** does not exist or was previously deleted"
+          },
+          "202": {
+            "description": "The request to stop the execution was accepted and is being processed"
+          }
+        }
+      }
+    },
+    "/test/rest/projects/{projectId}/executions/{executionId}/log": {
+      "get": {
+        "tags": [
+          "Execution Automation"
+        ],
+        "summary": "Gets the execution container or events log",
+        "description": "Returns container related logs for the execution.  These can be used to see the standard output and error when investigating failed executions.  \n",
+        "operationId": "getLog",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "description": "The project ***id***",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "executionId",
+            "in": "path",
+            "description": "The execution ***id***",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "description": "The type of log to return. Possible values, 'mainContainer', 'initContainer', 'podEvents'. 'initContainer' and 'podEvents' are only valid for Kubernetes local or remote cluster executions. If not specified 'mainContainer' is used.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "initContainer",
+            "in": "query",
+            "description": "Whether the log for the init container should be returned.",
+            "required": false,
+            "deprecated": true,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "410": {
+            "description": "The container log for the execution is no longer available"
+          },
+          "200": {
+            "description": "An execution log",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The ***executionId*** does not exist or was previously deleted"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AdvancedSettings": {
+        "description": "Various advanced settings used to override default product behaviors.",
+        "properties": {
+          "jvmArguments": {
+            "type": "array",
+            "description": "Additional Java JVM arguments.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "programArguments": {
+            "type": "array",
+            "description": "Additional program arguments.  See product documentation for additional details.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "environmentVariables": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Additional environmental variables passed into the execution process.",
+            "example": {
+              "SYSTEM_ENV_VAR1": "value1"
+            }
+          },
+          "configuration": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Additional configuration settings for the execution."
+          }
+        }
+      },
+      "AgentOverride": {
+        "description": "Override a test defined agent __source__ referenced in __testAsset__ with a server defined agent resource referenced by __replacement__.",
+        "properties": {
+          "agentOverride": {
+            "$ref": "#/components/schemas/AgentOverrideSpec",
+            "description": "An agent override specification."
+          }
+        },
+        "required": [
+          "agentOverride"
+        ]
+      },
+      "AgentOverrideSpec": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "Test defined agent identified by __source__.  The value of  __source__ is specific to the test extension.  In Performance Tests, it must be the location resource hostName."
+          },
+          "replacement": {
+            "$ref": "#/components/schemas/AgentSpec",
+            "description": "The server defined agent to replace __source__."
+          }
+        },
+        "required": [
+          "replacement",
+          "source"
+        ]
+      },
+      "AgentSpec": {
+        "description": "A reference to an agent resource.  Either __id__ or __hostName__ must be specified.",
+        "example": {
+          "hostName": "testhub-agent34.cloudfarm.net"
+        },
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Find the agent resource by agent id."
+          },
+          "hostName": {
+            "type": "string",
+            "description": "Find the agent resource by agent hostName."
+          }
+        }
+      },
+      "ApiAgentExecution": {
+        "description": "Execution occurs on the API agent specified by __id__.",
+        "properties": {
+          "apiAgentExecution": {
+            "$ref": "#/components/schemas/ApiAgentExecutionSpec",
+            "description": "A reference to an API agent resource."
+          }
+        },
+        "required": [
+          "apiAgentExecution"
+        ]
+      },
+      "ApiAgentExecutionSpec": {
+        "description": "A reference to an API agent resource.  __id__ must be specified.",
+        "example": {
+          "id": "abc-123"
+        },
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The API agent __id__"
+          }
+        }
+      },
+      "BasicRecurrence": {
+        "description": "A basic recurrence pattern.  Specify recurrence period and optional end date.",
+        "example": {
+          "recurringPeriod": 2
+        },
+        "properties": {
+          "recurringPeriod": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Get the recurrence period."
+          },
+          "startDate": {
+            "type": "string",
+            "description": "Get start date."
+          },
+          "endDate": {
+            "type": "string",
+            "description": "Get end date."
+          },
+          "daysOfWeek": {
+            "type": "array",
+            "description": "Get active days of week",
+            "items": {
+              "type": "string",
+              "enum": [
+                "MONDAY",
+                "TUESDAY",
+                "WEDNESDAY",
+                "THURSDAY",
+                "FRIDAY",
+                "SATURDAY",
+                "SUNDAY"
+              ]
+            }
+          }
+        }
+      },
+      "ClusterExecution": {
+        "description": "Execution occurs on the cluster specified by __clusterExecution__.",
+        "properties": {
+          "clusterExecution": {
+            "$ref": "#/components/schemas/ClusterExecutionSpec",
+            "description": "A reference to a cluster resource."
+          }
+        },
+        "required": [
+          "clusterExecution"
+        ]
+      },
+      "ClusterExecutionSpec": {
+        "description": "A reference to a cluster resource.  Either __id__ or __name__ must be specified.",
+        "example": {
+          "clusterName": "DevCluster"
+        },
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Find the cluster by cluster __id__."
+          },
+          "clusterName": {
+            "type": "string",
+            "description": "Find the cluster by cluster __name__."
+          }
+        }
+      },
+      "DailyRecurringPattern": {
+        "description": "Daily recurrence pattern.",
+        "properties": {
+          "dailyRecurrencePattern": {
+            "$ref": "#/components/schemas/BasicRecurrence"
+          },
+          "recurrencePattern": {
+            "$ref": "#/components/schemas/BasicRecurrence"
+          }
+        },
+        "required": [
+          "dailyRecurrencePattern"
+        ]
+      },
+      "DataSource": {
+        "description": "Data source defined in the test referenced by __testAsset__.  Specified either using __assetId__ or __assetName__. This is specific to the test type.  For example, in a Performance Test this could be a dataset reference used in a testsuite.",
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "description": "Test defined data source referenced by asset id provided by the __test asset management__ API."
+          },
+          "assetName": {
+            "type": "string",
+            "description": "Test defined data source referenced by asset name (full repository path) provided by the __test asset management__ API.",
+            "example": "MyProject/datasets/userNames.csv"
+          }
+        }
+      },
+      "DataSourceOverride": {
+        "description": "Overrides data source __source__ with __replacement__.",
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/DataSource"
+          },
+          "replacement": {
+            "$ref": "#/components/schemas/DataSourceReplacement"
+          }
+        }
+      },
+      "DataSourceReplacement": {
+        "description": "This overrides/replaces __source__ with a server defined data source.",
+        "properties": {
+          "datasetId": {
+            "type": "string",
+            "description": "Server defined data source referenced by dataset id provided by the __dataset__ API."
+          }
+        }
+      },
+      "DtrAgentExecution": {
+        "description": "Execution occurs on the DevOps Test Runtime agent specified by __name__.",
+        "properties": {
+          "dtrAgentExecution": {
+            "$ref": "#/components/schemas/DtrAgentExecutionSpec",
+            "description": "A reference to an DTR agent resource."
+          }
+        },
+        "required": [
+          "dtrAgentExecution"
+        ]
+      },
+      "DtrAgentExecutionSpec": {
+        "description": "A reference to an DTR agent resource. __name__ must be specified.",
+        "example": {
+          "name": "prod-agent"
+        },
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The DevOps Test Runtime agent __name__."
+          }
+        }
+      },
+      "ExecutionSpecification": {
+        "description": "Execution specification",
+        "properties": {
+          "testAsset": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The main test asset to execute provided by the ***test asset management*** API.\r\n\r\nThe test asset is specified by using the following one or more of the following parameters.\r\n\r\n- Reference to the asset, must specify either\r\n  - name \r\n    - The full repository path of the test asset. Only allowed if path is unique across all repositories for a given project.\r\n    - example\r\n      - RegressionTests/VerificationProject/Tests/BasicFlows.testsuite\r\n  - assetId \r\n    - The test asset unique identifier provided by the ***test asset management*** API.\r\n    - example\r\n      - cb260cbf-7901-4c89-a60c-bf79011c890f\r\n- The version of the asset, combination of\r\n  - revision \r\n    - (required) The branch name of the test asset. \r\n      - example \r\n        - Production6.1Tests \r\n  - requestedVersion \r\n    - (optional) The specific version of the test asset.  This is usualy a commit ID.  If not specified, the latest version within branch will be used.\r\n      - example \r\n        - 22bd240f01daf249babfbd0a2b6f17bdfbd4d58b\r\n\r\n",
+            "example": {
+              "name": "RegressionTests/VerificationProject/Tests/BasicFlows.testsuite",
+              "revision": "Production6.1Tests"
+            }
+          },
+          "offlineToken": {
+            "type": "string",
+            "description": "A valid offline token, see UI->User Icon->Create Token.",
+            "example": "eyJhbGciOiJ....CSXbz9Fk"
+          },
+          "tags": {
+            "type": "array",
+            "description": "Any tags to associate with this execution.",
+            "example": [
+              "must-pass",
+              "feature-alpha"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "scheduled": {
+            "$ref": "#/components/schemas/Scheduled"
+          },
+          "secretsCollection": {
+            "type": "string",
+            "description": "The secrets collection provide by the __secrets__ API, specified by secrets name or secrets id.",
+            "example": "DevCreds"
+          },
+          "environment": {
+            "type": "string",
+            "description": "Overrides the environment, specified by name.",
+            "example": "Testing2"
+          },
+          "advancedSettings": {
+            "$ref": "#/components/schemas/AdvancedSettings"
+          },
+          "variables": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "A variable name to variable value dictionary containing any test defined variable overrides. A mapping will overrides the value of a variable defined in the test referenced by ***testAsset*** at ***revision***",
+            "example": {
+              "test-variable": "value1",
+              "SUT_NAME": "9.27.8.45"
+            }
+          },
+          "dataSources": {
+            "type": "array",
+            "description": "Overides the value of a data source defined in the test referenced by __testAsset__ at __revision__.",
+            "items": {
+              "$ref": "#/components/schemas/DataSourceOverride"
+            }
+          },
+          "resourceMonitoringTags": {
+            "type": "array",
+            "description": "Overrides the resource monitoring tags used in the test referenced by __testAsset__ at __revision__.  Only used in tests previously configured with resource monitoring tags.",
+            "example": [
+              "build-farm",
+              "agent-systems"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "remoteLocations": {
+            "type": "array",
+            "description": "Contains all the remote locations involved in this execution.  This includes any static agent overrides or details on where the remote execution should occur.",
+            "items": {
+              "$ref": "#/components/schemas/RemoteLocation"
+            }
+          },
+          "cloudDevicesDetails": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "offlineToken",
+          "testAsset"
+        ]
+      },
+      "HoursRecurringPattern": {
+        "description": "Hours recurrence pattern.",
+        "properties": {
+          "hoursRecurrencePattern": {
+            "$ref": "#/components/schemas/BasicRecurrence"
+          }
+        },
+        "required": [
+          "hoursRecurrencePattern"
+        ]
+      },
+      "MinutesRecurringPattern": {
+        "description": "Minutes recurrence pattern.",
+        "properties": {
+          "minutesRecurrencePattern": {
+            "$ref": "#/components/schemas/BasicRecurrence"
+          }
+        },
+        "required": [
+          "minutesRecurrencePattern"
+        ]
+      },
+      "MonthlyRecurringPattern": {
+        "description": "Monthly recurrence pattern.",
+        "properties": {
+          "monthlyRecurrencePattern": {
+            "$ref": "#/components/schemas/BasicRecurrence"
+          },
+          "recurrencePattern": {
+            "$ref": "#/components/schemas/BasicRecurrence"
+          }
+        },
+        "required": [
+          "monthlyRecurrencePattern"
+        ]
+      },
+      "RecurrencePattern": {
+        "description": "A pattern for recurring execution.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/MinutesRecurringPattern"
+          },
+          {
+            "$ref": "#/components/schemas/HoursRecurringPattern"
+          },
+          {
+            "$ref": "#/components/schemas/DailyRecurringPattern"
+          },
+          {
+            "$ref": "#/components/schemas/WeeklyRecurringPattern"
+          },
+          {
+            "$ref": "#/components/schemas/MonthlyRecurringPattern"
+          }
+        ]
+      },
+      "RemoteLocation": {
+        "description": "A remote location.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AgentOverride"
+          },
+          {
+            "$ref": "#/components/schemas/ClusterExecution"
+          },
+          {
+            "$ref": "#/components/schemas/ApiAgentExecution"
+          },
+          {
+            "$ref": "#/components/schemas/DtrAgentExecution"
+          }
+        ]
+      },
+      "Scheduled": {
+        "description": "Contains a scheduling object when the execution needs to occur exactly once sometime in the future.  A date or relative duration can be specified.  If both are specified an error occurs.",
+        "properties": {
+          "recurrencePattern": {
+            "$ref": "#/components/schemas/RecurrencePattern",
+            "description": "Recurrence pattern for recurring executions"
+          },
+          "at": {
+            "type": "string",
+            "description": "Execution occurs only once at the specified date (ISO_8601 UTC format).  A time specified without a month, day, and year are not accepted (7:00PM).  [java.time.Instant.parse()](https://docs.oracle.com/javase/8/docs/api/java/time/Instant.html#parse-java.lang.CharSequence-) is used to convert the ISO_8601 date string.",
+            "example": "2020-08-22T15:00:25Z"
+          },
+          "in": {
+            "type": "string",
+            "description": "Execution occurs only once after the specified duration (ISO_8601) relative to now.  [java.time.Duration.parse()](https://docs.oracle.com/javase/8/docs/api/java/time/Duration.html#parse-java.lang.CharSequence-) is used to convert the ISO_8601 duration string.  Common examples,    - PT20.345S - in 20.345 seconds  - PT15M - in 15 minutes  - P2DT3H4M - in 2 days, 3 hours and 4 minutes",
+            "example": "PT15M"
+          }
+        }
+      },
+      "WeeklyRecurringPattern": {
+        "description": "Weekly recurrence pattern.",
+        "properties": {
+          "weeklyRecurrencePattern": {
+            "$ref": "#/components/schemas/BasicRecurrence"
+          },
+          "recurrencePattern": {
+            "$ref": "#/components/schemas/BasicRecurrence"
+          }
+        },
+        "required": [
+          "weeklyRecurrencePattern"
+        ]
+      },
+      "Execution": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The execution id of this execution.",
+            "example": "f7e9c0f5-7650-7c87-8099-d1e4d5167321"
+          },
+          "result": {
+            "$ref": "#/components/schemas/ResultReference"
+          },
+          "status": {
+            "type": "string",
+            "description": "The execution status.",
+            "enum": [
+              "COMPLETE",
+              "COMPLETE_WITH_ERROR",
+              "STOPPED_BY_USER",
+              "STOPPED_AUTOMATICALLY",
+              "INCOMPLETE",
+              "RUNNING",
+              "IN_TRANSITION",
+              "SCHEDULED",
+              "CANCELED",
+              "LAUNCH_FAILED",
+              "STOPPING",
+              "UNCLAIMED"
+            ],
+            "example": "RUNNING"
+          },
+          "message": {
+            "type": "string",
+            "description": "The execution message.  This may provide additional context during error conditions.",
+            "example": "f7e9c0f5-7650-7c87-8099-d1e4d5167321"
+          },
+          "internal": {
+            "type": "object",
+            "description": "Internal representation of execution runtime.  Subject to change inbetween releases."
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the execution actually was started in ISO8601 format. Can be null if execution hasn't started.",
+            "example": "2021-01-14T21:32:33.511+00:00"
+          },
+          "completionDate": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the execution completed in ISO8601 format. Can be null if execution hasn't completed.",
+            "example": "2021-01-14T21:32:33.511+00:00"
+          }
+        }
+      },
+      "ResultReference": {
+        "description": "A reference to this executions result provided by the __results__ API",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "The result resource URI",
+            "example": "https://ots.yourcompany.com/rest/projects/4523/results/c2e9c0a6-8650-8c87-8076-a1e4d5133763"
+          },
+          "id": {
+            "type": "string",
+            "description": "The result resource identifier provided by the __results__ API"
+          }
+        }
+      },
+      "ExecStatus": {
+        "description": "Internal use only, designed for protcol implementors.  Updates the execution status.",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "COMPLETE",
+              "COMPLETE_WITH_ERROR",
+              "STOPPED_BY_USER",
+              "STOPPED_AUTOMATICALLY",
+              "INCOMPLETE",
+              "RUNNING",
+              "IN_TRANSITION",
+              "SCHEDULED",
+              "CANCELED",
+              "LAUNCH_FAILED",
+              "STOPPING",
+              "UNCLAIMED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "JsonPatch": {
+        "properties": {
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Operation"
+            }
+          }
+        }
+      },
+      "Operation": {
+        "properties": {
+          "op": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

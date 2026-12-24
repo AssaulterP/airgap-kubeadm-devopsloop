@@ -1,0 +1,30 @@
+{
+  "name": "HCL DevOps Test Hub",
+  "description": "Speed innovation with continuous testing",
+  "documentation": "./docs/documentation.md",
+  "openAPISpecs": [
+    {
+      "displayName": "Test Execution API",
+      "description": "Execute tests and manage resources.",
+      "file": "./docs/rest/execution.json"
+    }
+  ],
+  "icon": "./images/testhub64.svg",
+  "type": "product",
+  "tags": [
+    "Automation",
+    "Test",
+    "DevOps"
+  ],
+  "contentProperties": {
+    "isDeployable": "true",
+    "staticURLName": "hcl-devops",
+    "linkedServices": "automated-testing"
+  },
+  "contentVersionProperties": {
+      "avgSbxStartupInMin": "8"
+  },
+  "provider": "HCL",
+  "hclSWCategory": "Secure Devops",
+  "status": "ga"
+}

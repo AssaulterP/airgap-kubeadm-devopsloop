@@ -1,0 +1,107 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: continuous-release-poller
+  labels:
+    {{- include "acc.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $vars := merge (dict) . -}}
+      {{- $_ := set $vars "accService" "continuous-release-poller" -}}
+      {{- include "acc.selector" $vars | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $vars := merge (dict) . -}}
+        {{- $_ := set $vars "accService" "continuous-release-poller" -}}
+        {{- include "acc.specTemplateLabels" $vars | nindent 8 }}
+      annotations:
+        {{- include "acc.productAnnotations" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccountName }}
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      imagePullSecrets:
+        {{- include "acc.imagePullSecrets" . | nindent 8 }}
+      affinity:
+        {{- $vars := merge (dict) . -}}
+        {{- $_ := set $vars "accWorkloadClass" "background" -}}
+        {{- include "acc.nodeAffinity" $vars | nindent 8 }}
+      containers:
+        - name: continuous-release-poller
+          image:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accImageRegistry" .Values.imageRegistry.accelerateRegistry -}}
+            {{- $_ := set $vars "accImageRegistryPath" .Values.imageRegistry.acceleratePath -}}
+            {{- $_ := set $vars "accImageName" "continuous-release-poller" -}}
+            {{- $_ := set $vars "accImageTag" "5.2.6.6" -}}
+            {{- include "acc.image" $vars | nindent 12 }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3000
+          env:
+            - name: NODE_OPTIONS
+              {{- $vars := merge (dict) . -}}
+              {{- $_ := set $vars "accService" "continuous-release-poller" -}}
+              {{- include "acc.maxOldSpaceSize" $vars | nindent 14 }}
+            - name: NODE_ENV
+              value: prod
+            - name: PORT
+              value: '3000'
+            - name: LOG_LEVEL
+              value: {{ .Values.loglevel }}
+            - name: MONGO_URL
+              {{- include "acc.mongoUrl" . | nindent 14 }}
+            - name: MONGO_DB
+              value: velocity
+            - name: OPEN_TELEMETRY
+              value: {{ .Values.openTelemetryEnabled }}
+            - name: OPEN_TELEMETRY_LOG_LEVEL
+              value: {{ .Values.openTelemetryLogLevel }}
+            - name: OPEN_TELEMETRY_COLLECTOR
+              value: {{ index .Values "opentelemetry-collector" "fullnameOverride" }}
+            - name: APP_API_URL
+              value: 'http://application-api:3499'
+            - name: APP_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.tokens }}
+                  key: apiToken
+            - name: RABBITMQ_HOST
+              value: accelerate-rabbitmq
+            - name: RABBITMQ_PORT
+              value: '5672'
+            - name: RABBITMQ_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.rabbit }}
+                  key: user
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.rabbit }}
+                  key: password
+            {{- include "acc.nodeTlsCaEnv" . | nindent 12 }}
+            - name: BRANDING
+              value: HCL
+          resources:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "continuous-release-poller" -}}
+            {{- include "acc.resources" $vars | nindent 12 }}
+          securityContext:
+            {{- include "acc.securityContext" . | nindent 12 }}
+          livenessProbe:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "continuous-release-poller" -}}
+            {{- $_ := set $vars "accLivenessPort" 3000 -}}
+            {{- include "acc.livenessProbe" $vars | nindent 12 }}
+          readinessProbe:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "continuous-release-poller" -}}
+            {{- $_ := set $vars "accReadinessPort" 3000 -}}
+            {{- include "acc.readinessProbe" $vars | nindent 12 }}
+          {{- include "acc.wrappedVolumeMounts" . | nindent 10 }}
+      {{- include "acc.wrappedVolumes" . | nindent 6 }}

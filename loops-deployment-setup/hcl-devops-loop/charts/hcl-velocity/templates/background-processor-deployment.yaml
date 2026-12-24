@@ -1,0 +1,246 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: background-processor
+  labels:
+    {{- include "acc.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $vars := merge (dict) . -}}
+      {{- $_ := set $vars "accService" "background-processor" -}}
+      {{- include "acc.selector" $vars | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $vars := merge (dict) . -}}
+        {{- $_ := set $vars "accService" "background-processor" -}}
+        {{- include "acc.specTemplateLabels" $vars | nindent 8 }}
+      annotations:
+        {{- include "acc.productAnnotations" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccountName }}
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      imagePullSecrets:
+        {{- include "acc.imagePullSecrets" . | nindent 8 }}
+      affinity:
+        {{- $vars := merge (dict) . -}}
+        {{- $_ := set $vars "accWorkloadClass" "background" -}}
+        {{- include "acc.nodeAffinity" $vars | nindent 8 }}
+      initContainers:
+        - name: init-reporting-consumer
+          image:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accImageRegistry" .Values.imageRegistry.redhat -}}
+            {{- $_ := set $vars "accImageName" "ubi10/ubi-minimal" -}}
+            {{- $_ := set $vars "accImageTag" "latest" -}}
+            {{- include "acc.external.image" $vars | nindent 12 }}
+          imagePullPolicy: IfNotPresent
+          resources:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "init-container" -}}
+            {{- include "acc.resources" $vars | nindent 12 }}
+          securityContext:
+            {{- include "acc.securityContext" . | nindent 12 }}
+          command:
+            - sh
+            - '-c'
+            - 'until [ "$(curl -s http://reporting-consumer:6004/ready)" == "ready" ]; do echo waiting for reporting-consumer; sleep 5; done;'
+        - name: init-application-api
+          image:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accImageRegistry" .Values.imageRegistry.redhat -}}
+            {{- $_ := set $vars "accImageName" "ubi10/ubi-minimal" -}}
+            {{- $_ := set $vars "accImageTag" "latest" -}}
+            {{- include "acc.external.image" $vars | nindent 12 }}
+          imagePullPolicy: IfNotPresent
+          resources:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "init-container" -}}
+            {{- include "acc.resources" $vars | nindent 12 }}
+          securityContext:
+            {{- include "acc.securityContext" . | nindent 12 }}
+          command:
+            - sh
+            - '-c'
+            - 'until [ "$(curl -s http://application-api:3499/ready)" == "ready" ]; do echo waiting for application-api; sleep 5; done;'
+        - name: init-continuous-release-consumer
+          image:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accImageRegistry" .Values.imageRegistry.redhat -}}
+            {{- $_ := set $vars "accImageName" "ubi10/ubi-minimal" -}}
+            {{- $_ := set $vars "accImageTag" "latest" -}}
+            {{- include "acc.external.image" $vars | nindent 12 }}
+          imagePullPolicy: IfNotPresent
+          resources:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "init-container" -}}
+            {{- include "acc.resources" $vars | nindent 12 }}
+          securityContext:
+            {{- include "acc.securityContext" . | nindent 12 }}
+          command:
+            - sh
+            - '-c'
+            - 'until [ "$(curl -s http://continuous-release-consumer:3411/ready)" == "ready" ]; do echo waiting for continuous-release-consumer; sleep 5; done;'
+        - name: init-multi-app-pipeline-api
+          image:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accImageRegistry" .Values.imageRegistry.redhat -}}
+            {{- $_ := set $vars "accImageName" "ubi10/ubi-minimal" -}}
+            {{- $_ := set $vars "accImageTag" "latest" -}}
+            {{- include "acc.external.image" $vars | nindent 12 }}
+          imagePullPolicy: IfNotPresent
+          resources:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "init-container" -}}
+            {{- include "acc.resources" $vars | nindent 12 }}
+          securityContext:
+            {{- include "acc.securityContext" . | nindent 12 }}
+          command:
+            - sh
+            - '-c'
+            - 'until [ "$(curl -s http://multi-app-pipeline-api:9090/ready)" == "ready" ]; do echo waiting for multi-app-pipeline-api; sleep 5; done;'
+        - name: init-security-api
+          image:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accImageRegistry" .Values.imageRegistry.redhat -}}
+            {{- $_ := set $vars "accImageName" "ubi10/ubi-minimal" -}}
+            {{- $_ := set $vars "accImageTag" "latest" -}}
+            {{- include "acc.external.image" $vars | nindent 12 }}
+          imagePullPolicy: IfNotPresent
+          resources:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "init-container" -}}
+            {{- include "acc.resources" $vars | nindent 12 }}
+          securityContext:
+            {{- include "acc.securityContext" . | nindent 12 }}
+          command:
+            - sh
+            - '-c'
+            - 'until [ "$(curl -s http://security-api:3911/ready)" == "ready" ]; do echo waiting for security-api; sleep 5; done;'
+      containers:
+        - name: release-events-api
+          image:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accImageRegistry" .Values.imageRegistry.accelerateRegistry -}}
+            {{- $_ := set $vars "accImageRegistryPath" .Values.imageRegistry.acceleratePath -}}
+            {{- $_ := set $vars "accImageName" "release-events-api" -}}
+            {{- $_ := set $vars "accImageTag" "5.2.6.6" -}}
+            {{- include "acc.image" $vars | nindent 12 }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            - name: NODE_OPTIONS
+              {{- $vars := merge (dict) . -}}
+              {{- $_ := set $vars "accService" "background-processor" -}}
+              {{- include "acc.maxOldSpaceSize" $vars | nindent 14 }}
+            - name: PORT
+              value: '8080'
+            - name: MONGO_DB
+              value: release-events
+            - name: BACKGROUND_JOB_ONLY
+              value: 'true'
+            - name: LOG_LEVEL
+              value: {{ .Values.loglevel }}
+            - name: MONGO_URL
+              {{- include "acc.mongoUrl" . | nindent 14 }}
+            - name: SECURITY_API_URL
+              value: 'http://security-api:3911'
+            - name: SECURITY_API_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.tokens }}
+                  key: apiToken
+            - name: JWT_CIPHER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.tokens }}
+                  key: cipherToken
+            - name: JWT_HMAC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.tokens }}
+                  key: hmacKey
+            - name: DEPLOY_PLAN_API_URL
+              value: {{ printf "http://continuous-release-ui:3000%sdeploymentPlans" (ternary "/" (printf "/%s/" (.Values.ingress.path | trimPrefix "/" | trimSuffix "/")) (eq .Values.ingress.path "/")) }}
+            - name: DEPLOY_PLAN_API_CIPHER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.tokens }}
+                  key: cipherToken
+            - name: DEPLOY_PLAN_API_HMAC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.tokens }}
+                  key: hmacKey
+            - name: BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.tokens }}
+                  key: apiToken
+            - name: RABBITMQ_HOST
+              value: accelerate-rabbitmq
+            - name: RABBITMQ_PORT
+              value: '5672'
+            - name: ENABLE_LEGACY_JENKINS_PLUGIN
+              value: {{ .Values.legacyJenkinsPlugin.enabled | default "false" | quote }}
+            - name: RABBITMQ_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.rabbit }}
+                  key: user
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.rabbit }}
+                  key: password
+            - name: MAP_API_URL
+              value: 'http://multi-app-pipeline-api:9090'
+            - name: MAP_API_PATH
+              value: /v1/multi-app-pipeline
+            - name: MAP_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.tokens }}
+                  key: apiToken
+            - name: REPORTING_CONSUMER_API_URL
+              value: 'http://reporting-consumer:6004'
+            - name: APP_API_URL
+              value: 'http://application-api:3499'
+            - name: LICENSE
+              value: {{ required "You must accept license." .Values.license }}
+            - name: QUEUE_ANALYTICS_SERVICE_MESSAGE
+              value: 'false'
+            - name: OPEN_TELEMETRY
+              value: {{ .Values.openTelemetryEnabled }}
+            - name: OPEN_TELEMETRY_LOG_LEVEL
+              value: {{ .Values.openTelemetryLogLevel }}
+            - name: OPEN_TELEMETRY_COLLECTOR
+              value: {{ index .Values "opentelemetry-collector" "fullnameOverride" }}
+            - name: DATA_RETENTION_PAGE_SIZE
+              value: '500'
+            {{- include "acc.nodeTlsCaEnv" . | nindent 12 }}
+            - name: BRANDING
+              value: HCL
+          resources:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "background-processor" -}}
+            {{- include "acc.resources" $vars | nindent 12 }}
+          securityContext:
+            {{- include "acc.securityContext" . | nindent 12 }}
+          livenessProbe:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "background-processor" -}}
+            {{- $_ := set $vars "accLivenessPort" 8080 -}}
+            {{- include "acc.livenessProbe" $vars | nindent 12 }}
+          readinessProbe:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "background-processor" -}}
+            {{- $_ := set $vars "accReadinessPort" 8080 -}}
+            {{- include "acc.readinessProbe" $vars | nindent 12 }}
+          {{- include "acc.wrappedVolumeMounts" . | nindent 10 }}
+      {{- include "acc.wrappedVolumes" . | nindent 6 }}

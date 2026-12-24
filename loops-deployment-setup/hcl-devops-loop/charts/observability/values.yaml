@@ -1,0 +1,420 @@
+# Default values for observability subchart
+# This is a YAML-formatted file.
+
+# Global configuration (inherited from parent chart)
+global:
+  # Image registry for air-gapped or private registry deployments
+  # Format: registry.example.com/repository
+  # Leave empty to use default public registries
+  imageRegistry: ""
+
+# Enable the entire observability stack
+enabled: true
+
+# Toggle OpenSearch ingestion (Data Prepper + opensearch exporters)
+monitoring:
+  opensearch:
+    enabled: true
+
+blackbox:
+  persistence:
+    storageClassName: ""
+    accessMode: ReadWriteOnce
+    size: 5Gi
+
+archival:
+  schedule: "0 */6 * * *"
+  fileAgeMinutes: 360
+  retentionDays: 7
+  image:
+    registry: ""
+    repository: alpine
+    tag: "3.20"
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
+  # S3 offloading (mirrors parent)
+  s3:
+    enabled: false
+    image:
+      registry: ""
+      repository: amazon/aws-cli
+      tag: "2.15.57"
+      pullPolicy: IfNotPresent
+    bucket: ""
+    region: ""
+    prefix: "otel-diagnostics"
+    endpointUrl: ""
+    existingSecret: ""
+
+# OpenSearch connection (auto-discovers from parent chart)
+opensearch:
+  # Host will be auto-detected from hcl-devopsplan-prod subchart
+  # Override if using external OpenSearch
+  host: ""
+  port: 9200
+  protocol: https
+
+  # Credentials - reference existing secret from parent chart
+  existingSecret: ""  # Auto-detected: {{ .Release.Name }}-hcl-devopsplan-prod-opensearch
+  usernameKey: "opensearch-username"
+  passwordKey: "opensearch-password"
+
+# Data Prepper configuration (custom - no official chart available)
+dataPrepper:
+  enabled: true
+  image:
+    # When global.imageRegistry is set, image will be:
+    #   ${global.imageRegistry}/${name}:${tag}
+    # Otherwise:
+    #   ${repository}:${tag}
+    repository: opensearchproject/data-prepper  # Used when global.imageRegistry is empty
+    name: opensearchproject/data-prepper         # Image name for private registry
+    tag: "2.12.0"
+    pullPolicy: IfNotPresent
+
+  replicaCount: 1
+
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: 2
+      memory: 2Gi
+
+  # Ports for receiving telemetry
+  ports:
+    otlp: 21890
+      #traces: 21890
+      #metrics: 21891
+      #logs: 21892
+
+# OpenTelemetry Collector configuration (using official chart)
+# Simplified interface - we map these to the official chart's values
+otelCollector:
+  enabled: true
+
+  # Resource limits for your environment
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 1
+      memory: 1Gi
+
+  # What to collect
+  receivers:
+    filelog:
+      enabled: false  # Enable to collect container stdout/stderr from /var/log/pods
+    prometheus:
+      enabled: true  # Prometheus metrics from pods
+    kubeletstats:
+      enabled: true  # Node/pod metrics
+    hostMetrics:
+      enabled: true  # Host-level metrics
+
+  # Declarative exporter toggles. Only `enabled: true` entries are rendered
+  # into the collector config. Reference exporters by key in pipelines below.
+  exporters:
+    # Default destination today: forward to Data Prepper -> OpenSearch
+    dataprepper:
+      enabled: true
+      name: otlp/dataprepper
+      config:
+        endpoint: '{{ .Release.Name }}-observability-data-prepper:21890'
+        tls:
+          insecure: true
+    # Console/log debug exporter (kept on by default; turn off in prod)
+    debug:
+      enabled: true
+      name: debug
+      config:
+        verbosity: detailed
+    # Direct OpenSearch exporter (bypasses Data Prepper)
+    opensearch:
+      enabled: false
+      name: opensearch
+      config:
+        http:
+          endpoint: ""
+          tls:
+            insecure_skip_verify: true
+          auth:
+            authenticator: basicauth/opensearch
+        dataset: otel
+        namespace: devops
+    file:
+      enabled: false
+      name: file/blackbox
+      config:
+        path: /var/lib/otel/archive/otel-output.json
+        rotation:
+          max_megabytes: 100
+          max_backups: 5
+        format: json
+    # Generic external OTLP endpoint (e.g. SaaS APM, second collector)
+    otlp:
+      enabled: false
+      name: otlp/external
+      config:
+        endpoint: ""
+        tls:
+          insecure: false
+    # S3 streaming exporter
+    awss3:
+      enabled: false
+      name: awss3
+      config:
+        s3uploader:
+          region: ""
+          s3_bucket: ""
+          s3_prefix: otel
+          s3_partition: minute
+        marshaler: otlp_json
+      existingSecret: ""
+
+  # Per-signal pipeline wiring. List the exporter KEYS (above) you want for
+  # each signal. Receivers and processors fall through to whatever is defined
+  # in `otel-collector.config.service.pipelines.<signal>` below.
+  pipelines:
+    traces:
+      exporters: [dataprepper, debug]
+    metrics:
+      exporters: [dataprepper, debug]
+    logs:
+      exporters: [dataprepper, debug]
+
+# Configuration for official opentelemetry-collector chart
+# This is the actual values passed to the dependency
+# NOTE: Image configuration is handled dynamically:
+# - If global.imageRegistry is set, image will be: ${global.imageRegistry}/otel-opentelemetry-collector-contrib:0.93.0
+# - Otherwise, uses default: otel/opentelemetry-collector-contrib:0.93.0
+otel-collector:
+  mode: deployment
+
+  service:
+    enabled: true
+    type: ClusterIP
+
+  image:
+    # Leave repository empty - it will be computed in parent chart based on global.imageRegistry
+    # The parent values.yaml will override this with the computed value
+    repository: otel-opentelemetry-collector-contrib  # Default when global.imageRegistry is empty
+    tag: "0.93.0"
+
+  global:
+    imageRegistry: ""
+
+  # Upstream ConfigMap disabled; our otel-collector-configmap.yaml is the
+  # single source of truth. The configName helper override (see _helpers.tpl)
+  # resolves the correct name for the Deployment volume mount.
+  configMap:
+    create: false
+    existingName: "placeholder"  # truthy value required by upstream _pod.tpl
+
+  presets:
+    # Enable common receivers
+    kubernetesAttributes:
+      enabled: true
+    kubeletMetrics:
+      enabled: false
+    hostMetrics:
+      enabled: false
+
+  # OpenSearch credentials for the basicauth extension.
+  # Loaded from a bridge secret created by otel-collector-env-secret.yaml.
+  # The bridge secret uses lookup to copy credentials under env-var-safe keys.
+  extraEnvsFrom:
+    - secretRef:
+        name: otel-opensearch-env
+
+  config:
+    receivers:
+      # Filelog receiver — collects container stdout/stderr from all namespaces.
+      # Uncomment to enable cluster-wide log collection from /var/log/pods.
+      # Scope to a single namespace: /var/log/pods/<namespace>_*/*/*.log
+      # filelog:
+      #   include:
+      #     - /var/log/pods/*/*/*.log
+      #   exclude:
+      #     - /var/log/pods/*_otel-collector*/*.log
+      #   include_file_path: true
+      #   include_file_name: false
+      #   operators:
+      #     - type: router
+      #       id: get-format
+      #       routes:
+      #         - output: parser-docker
+      #           expr: 'body matches "^\\{"'
+      #         - output: parser-crio
+      #           expr: 'body matches "^[^ Z]+ "'
+      #         - output: parser-containerd
+      #           expr: 'body matches "^[^ Z]+Z"'
+      #     - type: json_parser
+      #       id: parser-docker
+      #       output: extract_metadata_from_filepath
+      #       timestamp:
+      #         parse_from: attributes.time
+      #         layout: '%Y-%m-%dT%H:%M:%S.%LZ'
+      #     - type: regex_parser
+      #       id: parser-crio
+      #       regex: '^(?P<time>[^ Z]+) (?P<stream>stdout|stderr) (?P<logtag>[^ ]*) ?(?P<log>.*)$'
+      #       output: extract_metadata_from_filepath
+      #       timestamp:
+      #         parse_from: attributes.time
+      #         layout: '%Y-%m-%dT%H:%M:%S.%L%z'
+      #     - type: regex_parser
+      #       id: parser-containerd
+      #       regex: '^(?P<time>[^ ^Z]+Z) (?P<stream>stdout|stderr) (?P<logtag>[^ ]*) ?(?P<log>.*)$'
+      #       output: extract_metadata_from_filepath
+      #       timestamp:
+      #         parse_from: attributes.time
+      #         layout: '%Y-%m-%dT%H:%M:%S.%LZ'
+      #     - type: move
+      #       id: extract_metadata_from_filepath
+      #       from: attributes.log
+      #       to: body
+
+      # Prometheus receiver for scraping annotated pods
+      prometheus:
+        config:
+          scrape_configs:
+            - job_name: 'kubernetes-pods'
+              kubernetes_sd_configs:
+                - role: pod
+              relabel_configs:
+                - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+                  action: keep
+                  regex: true
+                - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+                  action: replace
+                  target_label: __metrics_path__
+                  regex: (.+)
+                - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+                  action: replace
+                  regex: ([^:]+)(?::\d+)?;(\d+)
+                  replacement: $1:$2
+                  target_label: __address__
+
+      # OTLP receivers for applications sending telemetry directly
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+          http:
+            endpoint: 0.0.0.0:4318
+
+    processors:
+      # Batch processor for efficiency
+      batch:
+        send_batch_size: 512
+        timeout: 10s
+
+      # Memory limiter to prevent OOM
+      memory_limiter:
+        check_interval: 1s
+        limit_percentage: 75
+        spike_limit_percentage: 15
+
+      # Add resource attributes
+      resource:
+        attributes:
+          - key: cluster.name
+            value: ${CLUSTER_NAME}
+            action: upsert
+
+      # K8s attributes processor
+      k8sattributes:
+        extract:
+          metadata:
+            - k8s.namespace.name
+            - k8s.deployment.name
+            - k8s.statefulset.name
+            - k8s.daemonset.name
+            - k8s.cronjob.name
+            - k8s.job.name
+            - k8s.node.name
+            - k8s.pod.name
+            - k8s.pod.uid
+            - k8s.pod.start_time
+        pod_association:
+          - sources:
+              - from: resource_attribute
+                name: k8s.pod.ip
+          - sources:
+              - from: resource_attribute
+                name: k8s.pod.uid
+          - sources:
+              - from: connection
+
+    # Exporters and pipelines are generated dynamically from
+    # otelCollector.exporters / pipelines. Raw overrides here are
+    # merged as an escape hatch.
+
+    service:
+      extensions: [health_check, memory_ballast]
+      telemetry:
+        logs:
+          level: "info"
+
+  extraVolumes: []
+    # - name: varlogpods
+    #   hostPath:
+    #     path: /var/log/pods
+    # - name: varlibdockercontainers
+    #   hostPath:
+    #     path: /var/lib/docker/containers
+
+  extraVolumeMounts: []
+    # - name: varlogpods
+    #   mountPath: /var/log/pods
+    #   readOnly: true
+    # - name: varlibdockercontainers
+    #   mountPath: /var/lib/docker/containers
+    #   readOnly: true
+
+  # ServiceAccount and RBAC
+  serviceAccount:
+    create: true
+
+  clusterRole:
+    create: true
+    rules:
+      - apiGroups: [""]
+        resources:
+          - nodes
+          - nodes/proxy
+          - nodes/metrics
+          - services
+          - endpoints
+          - pods
+        verbs: ["get", "list", "watch"]
+      - apiGroups: ["apps"]
+        resources:
+          - replicasets
+        verbs: ["get", "list", "watch"]
+      - apiGroups: [""]
+        resources:
+          - namespaces
+        verbs: ["get", "list", "watch"]
+      - nonResourceURLs:
+          - /metrics
+          - /metrics/cadvisor
+        verbs: ["get"]
+
+# RBAC and ServiceAccount for Data Prepper
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+rbac:
+  create: true

@@ -1,0 +1,46 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "learning-webserver" "context" .) }}
+  labels:
+    {{- include "devops-platform.labels" (dict "componentName" "learning-webserver" "context" .) | nindent 6 }}
+data:
+  nginx.conf: |-
+    worker_processes  1;
+
+    events {
+        worker_connections  1024;
+    }
+
+    http {
+        include       mime.types;
+        default_type  application/octet-stream;
+
+        server_tokens off;
+
+        sendfile        on;
+
+        keepalive_timeout  65;
+
+        server {
+            listen 8080;
+            server_name {{ .Values.global.domain }}
+            port_in_redirect off;
+            absolute_redirect off;
+
+            root /var/www/;
+
+            location / {
+                index index.html;
+                try_files $uri $uri/ =404;
+            }
+
+            location /learning/applications {
+                dav_methods PUT DELETE MKCOL COPY MOVE;
+                create_full_put_path on; # Allows creating intermediate directories
+                dav_access user:rw group:rw all:r; # Set appropriate permissions
+                client_max_body_size 1G; # Set maximum allowed file size for uploads
+                client_body_temp_path /tmp/nginx_temp; # Temporary path for uploaded files
+            }
+        }
+    }

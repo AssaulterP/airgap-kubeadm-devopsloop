@@ -1,0 +1,383 @@
+{{- include "devops-platform.checkRequiredValues" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "frontend" "context" .) }}
+  labels:
+      {{- include "devops-platform.labels" (dict "componentName" "frontend" "context" .) | nindent 6 }}
+spec:
+  replicas: {{ .Values.frontend.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "devops-platform.selectorLabels" (dict "componentName" "frontend" "context" .) | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        configmap-hash: {{ include (print $.Template.BasePath "/frontend/configmap.yaml") . | sha256sum }}
+        checksum/keycloak-scripts: {{ include (print $.Template.BasePath "/keycloak-init/configmap-keycloak-init-sh.yaml") . | sha256sum }}
+      {{- with (mergeOverwrite (deepCopy .Values.platform.deploymentAnnotations) .Values.frontend.deploymentAnnotations) }}
+        {{- range $key, $value := . }}
+        {{ $key }}: {{ $value | quote }}
+        {{- end }}
+      {{- end }}
+      labels:
+        {{- include "devops-platform.labels" (dict "componentName" "frontend" "context" .) | nindent 8 }}
+        {{- with (mergeOverwrite (deepCopy .Values.platform.podLabels) .Values.frontend.podLabels) }}
+          {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "devops-platform.serviceAccountName" (dict "componentName" "frontend" "context" .) }}
+      {{- with (mergeOverwrite (deepCopy .Values.platform.podAnnotations) .Values.frontend.podAnnotations) }}
+        {{- range $key, $value := . }}
+        {{ $key }}: {{ $value | quote }}
+        {{- end }}
+      {{- end }}
+      securityContext:
+        {{- with .Values.frontend.podSecurityContext | default .Values.platform.podSecurityContext }}
+          {{- toYaml . | nindent 8 }}
+        {{- end }}
+      initContainers:
+        - name: init-httpd-conf
+          {{- with .Values.frontend.securityContext | default .Values.platform.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          image: {{ include "devops-platform.image" (dict "componentName" "frontend" "context" .) }}
+          command: ['sh', '-c', 'cp -a /etc/httpd/conf/* /mnt/conf']
+          volumeMounts:
+            - name: httpd-conf
+              mountPath: /mnt/conf
+        - name: keycloak-platform-client-create
+          command:
+          - sh
+          - -ec
+          - |
+            ./wait.sh $KEYCLOAK_URL/realms/$REALM_NAME/
+            ./client-create.sh
+          env:
+{{ include "devops-platform.container.keycloak-init-sh-env" $ | nindent 12 }}
+            - name: CLIENT_ID
+              value: {{ .Values.platform.oidc.clientId }}
+            - name: BASE_URL
+              value: 'https://{{ .Values.global.domain }}{{ .Values.global.platform.path }}'
+            - name: ROLES_CLAIM
+              value: '{{index .Values "platform" "oidc" "rolesClaim"}}'
+            - name: TEAMSPACES_CLAIM
+              value: '{{index .Values "platform" "oidc" "teamspacesClaim"}}'
+            - name: ENTITLEMENTS_CLAIM
+              value: '{{index .Values "platform" "oidc" "entitlementsClaim"}}'
+            - name: ENABLE_ID_TOKEN
+              value: '{{index .Values "platform" "oidc" "enableIDToken"}}'
+            - name: FRONT_CHANNEL_LOGOUT_URL
+              value: 'https://{{ .Values.global.domain }}{{ .Values.global.platform.path }}{{ .Values.platform.oidc.logoutPath }}'
+            - name: CLIENT_AUDIENCE_SCOPES
+              value: '{{ include "devops-platform.clientAudienceScopes" (dict "clientId" (index .Values "platform" "oidc" "clientId") "context" .) }}'
+{{ include "devops-platform.container.keycloak-init-sh-trailer" $ | nindent 10 }}
+        - name: keycloak-deploy-client-create
+          command:
+          - sh
+          - -ec
+          - |
+            ./wait.sh $KEYCLOAK_URL/realms/$REALM_NAME/
+            ./client-create.sh
+          env:
+{{ include "devops-platform.container.keycloak-init-sh-env" $ | nindent 12 }}
+            - name: CLIENT_ID
+              value: {{ index .Values "hcl-launch-server-prod" "platform" "oidc" "clientId" }}
+            - name: BASE_URL
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-launch-server-prod" "ingress" "path" }}'
+            - name: FRONT_CHANNEL_LOGOUT_URL
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-launch-server-prod" "ingress" "path" }}{{ index .Values "hcl-launch-server-prod" "platform" "oidc" "logoutPath" }}'
+{{ include "devops-platform.container.keycloak-init-sh-trailer" $ | nindent 10 }}
+        - name: keycloak-code-client-create
+          command:
+          - sh
+          - -ec
+          - |
+            ./wait.sh $KEYCLOAK_URL/realms/$REALM_NAME/
+            ./client-create.sh
+          env:
+{{ include "devops-platform.container.keycloak-init-sh-env" $ | nindent 12 }}
+            - name: CLIENT_ID
+              value: {{ index .Values "hcl-devopscode" "platform" "oidc" "clientId" }}
+            - name: BASE_URL
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devopscode" "ingress" "path" }}'
+            - name: FRONT_CHANNEL_LOGOUT_URL
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devopscode" "ingress" "path" }}{{ index .Values "hcl-devopscode" "platform" "oidc" "logoutPath" }}'
+            - name: DEFAULT_SCOPES
+              value: '{{ include "devops-platform.defaultClientScopes" (dict "context" . "format" "json") }}'
+{{ include "devops-platform.container.keycloak-init-sh-trailer" $ | nindent 10 }}
+        - name: keycloak-gcm-client-create
+          command:
+          - sh
+          - -ec
+          - |
+            ./wait.sh $KEYCLOAK_URL/realms/$REALM_NAME/
+            ./client-create.sh
+          env:
+{{ include "devops-platform.container.keycloak-init-sh-env" $ | nindent 12 }}
+            - name: CLIENT_ID
+              value: git-credential-manager
+            - name: BASE_URL
+              value: 'http://127.0.0.1/'
+            - name: REDIRECT_URIS
+              value: '["http://127.0.0.1/"]'
+            - name: WEB_ORIGINS
+              value: '["http://127.0.0.1/"]'
+            - name: FRONT_CHANNEL_LOGOUT_URL
+              value: 'http://127.0.0.1/'
+            - name: OAUTH2_DEVICE_AUTHORIZATION_GRANTS
+              value: 'true'
+            - name: LOGIN_THEME
+              value: 'keycloak.v2'
+            - name: STANDARD_FLOW
+              value: 'false'
+            - name: CLIENT_AUDIENCE_SCOPES
+              value: '{{ include "devops-platform.clientAudienceScopes" (dict "clientId" "git-credential-manager" "context" .) }}'
+            - name: PKCE_CODE_CHALLENGE_METHOD_SKIP
+              value: 'true'
+{{ include "devops-platform.container.keycloak-init-sh-trailer" $ | nindent 10 }}
+        - name: keycloak-plan-client-create
+          command:
+          - sh
+          - -ec
+          - |
+            ./wait.sh $KEYCLOAK_URL/realms/$REALM_NAME/
+            ./client-create.sh
+          env:
+{{ include "devops-platform.container.keycloak-init-sh-env" $ | nindent 12 }}
+            - name: CLIENT_ID
+              value: {{ index .Values "hcl-devopsplan-prod" "platform" "oidc" "clientId" }}
+            - name: BASE_URL
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devopsplan-prod" "ingress" "path" }}/'
+            - name: FRONT_CHANNEL_LOGOUT_URL
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devopsplan-prod" "ingress" "path" }}{{ index .Values "hcl-devopsplan-prod" "platform" "oidc" "logoutPath" }}'
+            - name: DIRECT_ACCESS_GRANTS
+              value: 'true'
+{{ include "devops-platform.container.keycloak-init-sh-trailer" $ | nindent 10 }}
+        - name: keycloak-control-api-client-create
+          command:
+          - sh
+          - -ec
+          - |
+            ./wait.sh $KEYCLOAK_URL/realms/$REALM_NAME/
+            ./client-create.sh
+          env:
+{{ include "devops-platform.container.keycloak-init-sh-env" $ | nindent 12 }}
+            - name: CLIENT_ID
+              value: {{index .Values "hcl-devopsplan-prod" "control" "platform" "api" "oidc" "clientId"}}
+            - name: STANDARD_FLOW
+              value: 'false'
+            - name: DIRECT_ACCESS_GRANTS
+              value: 'false'
+            - name: CLIENT_AUDIENCE_SCOPES
+              value: '{{ include "devops-platform.clientAudienceScopes" (dict "clientId" (index .Values "hcl-devopsplan-prod" "control" "platform" "api" "oidc" "clientId") "context" .) }}'
+{{ include "devops-platform.container.keycloak-init-sh-trailer" $ | nindent 10 }}
+        - name: keycloak-control-client-create
+          command:
+          - sh
+          - -ec
+          - |
+            ./wait.sh $KEYCLOAK_URL/realms/$REALM_NAME/
+            ./client-create.sh
+          env:
+{{ include "devops-platform.container.keycloak-init-sh-env" $ | nindent 12 }}
+            - name: CLIENT_ID
+              value: {{index .Values "hcl-devopsplan-prod" "control" "platform" "oidc" "clientId"}}
+            - name: CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: oauth-client-secret
+                  name: '{{ tpl (index .Values "hcl-devopsplan-prod" "control" "platform" "oidc" "clientSecret") . }}'
+            - name: BASE_URL
+              value: '{{ index .Values "hcl-devopsplan-prod" "control" "ingress" "path" }}'
+            - name: FRONT_CHANNEL_LOGOUT_URL
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devopsplan-prod" "control" "ingress" "path" }}{{ index .Values "hcl-devopsplan-prod" "control" "platform" "oidc" "logoutPath" }}'
+{{ include "devops-platform.container.keycloak-init-sh-trailer" $ | nindent 10 }}
+        - name: keycloak-control-mcp-client-create
+          command:
+          - sh
+          - -ec
+          - |
+            ./wait.sh $KEYCLOAK_URL/realms/$REALM_NAME/
+            ./client-create.sh
+          env:
+{{ include "devops-platform.container.keycloak-init-sh-env" $ | nindent 12 }}
+            - name: ROLES_CLAIM
+              value: {{index .Values "hcl-devopsplan-prod" "control" "mcp" "platform" "oidc" "rolesClaim"}}
+            - name: ROLE_MAPPINGS
+              value: {{index .Values "hcl-devopsplan-prod" "control" "mcp" "platform" "oidc" "clientRoles"}}
+            - name: CLIENT_ID
+              value: {{index .Values "hcl-devopsplan-prod" "control" "mcp" "platform" "oidc" "clientId"}}
+            - name: CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: oauth-client-secret
+                  name: '{{ tpl (index .Values "hcl-devopsplan-prod" "control" "mcp" "platform" "oidc" "clientSecret") . }}'
+            - name: DIRECT_ACCESS_GRANTS
+              value: 'true'
+            - name: AUTHORIZATION_SERVICES
+              value: 'true'
+            - name: STANDARD_FLOW
+              value: 'false'
+            - name: STANDARD_TOKEN_EXCHANGE
+              value: 'true'
+            - name: ACCESS_TOKEN_LIFESPAN
+              # The Control MCP server exchanges tokens on each call,
+              # so short-lived tokens are a good idea. (300 seconds)
+              value: "300"
+            - name: CLIENT_AUDIENCE_SCOPES
+              value: '{{ include "devops-platform.clientAudienceScopes" (dict "clientId" (index .Values "hcl-devopsplan-prod" "control" "mcp" "platform" "oidc" "clientId") "context" .) }}'
+{{ include "devops-platform.container.keycloak-init-sh-trailer" $ | nindent 10 }}
+        - name: keycloak-velocity-client-create
+          command:
+          - sh
+          - -ec
+          - |
+            ./wait.sh $KEYCLOAK_URL/realms/$REALM_NAME/
+            ./client-create.sh
+          env:
+{{ include "devops-platform.container.keycloak-init-sh-env" $ | nindent 12 }}
+            - name: CLIENT_ID
+              value: {{index .Values "hcl-velocity" "platform" "oidc" "clientId"}}
+            - name: CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: oauth-client-secret
+                  name: '{{ tpl (index .Values "hcl-velocity" "platform" "oidc" "clientSecret") . }}'
+            - name: BASE_URL
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-velocity" "ingress" "path" }}'
+            - name: FRONT_CHANNEL_LOGOUT_URL
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-velocity" "ingress" "path" }}{{ index .Values "hcl-velocity" "platform" "oidc" "logoutPath" }}'
+{{ include "devops-platform.container.keycloak-init-sh-trailer" $ | nindent 10 }}
+        - name: keycloak-build-client-create
+          command:
+          - sh
+          - -ec
+          - |
+            ./wait.sh $KEYCLOAK_URL/realms/$REALM_NAME/
+            ./client-create.sh
+          env:
+{{ include "devops-platform.container.keycloak-init-sh-env" $ | nindent 12 }}
+            - name: CLIENT_ID
+              value: {{ index .Values "hcl-devops-build" "platform" "oidc" "clientId" }}
+            - name: CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: oauth-client-secret
+                  name: '{{ tpl (index .Values "hcl-devops-build" "platform" "oidc" "clientSecret") . }}'
+            - name: BASE_URL
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devops-build" "ingress" "path" }}'
+            - name: FRONT_CHANNEL_LOGOUT_URL
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devops-build" "ingress" "path" }}{{ index .Values "hcl-devops-build" "platform" "oidc" "logoutPath" }}'
+{{ include "devops-platform.container.keycloak-init-sh-trailer" $ | nindent 10 }}
+        - name: keycloak-opensearch-client-create
+          command:
+          - sh
+          - -ec
+          - |
+            ./wait.sh $KEYCLOAK_URL/realms/$REALM_NAME/
+            ./client-create.sh
+          env:
+{{ include "devops-platform.container.keycloak-init-sh-env" $ | nindent 12 }}
+            - name: CLIENT_ID
+              value: {{index .Values "hcl-devopsplan-prod" "platform" "opensearch" "oidc" "clientId"}}
+            - name: CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: oauth-client-secret
+                  name: '{{ tpl (index .Values "hcl-devopsplan-prod" "platform" "opensearch" "oidc" "clientSecret") . }}'
+            - name: BASE_URL
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devopsplan-prod" "dashboards" "basePath" }}'
+            - name: ROLES_CLAIM
+              value: '{{index .Values "hcl-devopsplan-prod" "platform" "opensearch" "oidc" "rolesClaim"}}'
+            - name: TEAMSPACES_CLAIM
+              value: '{{index .Values "hcl-devopsplan-prod" "platform" "opensearch" "oidc" "teamspacesClaim"}}'
+            - name: ENTITLEMENTS_CLAIM
+              value: '{{index .Values "hcl-devopsplan-prod" "platform" "opensearch" "oidc" "entitlementsClaim"}}'
+            - name: ENABLE_ID_TOKEN
+              value: '{{index .Values "hcl-devopsplan-prod" "platform" "opensearch" "oidc" "enableIDToken"}}'
+            - name: FRONT_CHANNEL_LOGOUT_URL
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devopsplan-prod" "dashboards" "basePath" }}/app/login'
+{{ include "devops-platform.container.keycloak-init-sh-trailer" $ | nindent 10 }}
+
+      containers:
+        - name: {{ .Values.frontend.name }}
+          {{- with .Values.frontend.securityContext | default .Values.platform.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          image: {{ include "devops-platform.image" (dict "componentName" "frontend" "context" .) }}
+          imagePullPolicy: {{ .Values.frontend.imagePullPolicy | default .Values.platform.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.frontend.service.port }}
+              protocol: TCP
+          env:
+            - name: BASE_NAME
+              value: {{ .Values.global.platform.path | quote }}
+          {{- with .Values.frontend.livenessProbe | default .Values.platform.livenessProbe }}
+          {{- if .enabled }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- end }}
+          {{- with (.Values.frontend.readinessProbe) | default .Values.platform.readinessProbe }}
+          {{- if .enabled }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.frontend.resources | nindent 12 }}
+          volumeMounts:
+            - name: httpd-run
+              mountPath: /etc/httpd/run
+            - name: httpd-lock
+              mountPath: /var/lock
+            - name: httpd-log
+              mountPath: /var/log/httpd
+            - name: httpd-tmp
+              mountPath: /tmp
+            - name: httpd-cache
+              mountPath: /var/cache/httpd
+            - name: httpd-conf
+              mountPath: /etc/httpd/conf
+            - name: app-config
+              mountPath: /var/www/html/config.json
+              subPath: config.json
+      volumes:
+        - name: httpd-run
+          emptyDir: {}
+        - name: httpd-lock
+          emptyDir: {}
+        - name: httpd-log
+          emptyDir: {}
+        - name: httpd-tmp
+          emptyDir: {}
+        - name: httpd-cache
+          emptyDir: {}
+        - name: httpd-conf
+          emptyDir: {}
+        - name: app-config
+          configMap:
+            name: {{ include "devops-platform.componentFullname" (dict "componentName" "frontend-config" "context" .) }}
+
+{{- template "devops-platform.volumes.keycloak-init-sh" $ }}
+{{- template "devops-platform.volumes.trust-store" $ }}
+      {{- with .Values.frontend.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.frontend.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.frontend.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

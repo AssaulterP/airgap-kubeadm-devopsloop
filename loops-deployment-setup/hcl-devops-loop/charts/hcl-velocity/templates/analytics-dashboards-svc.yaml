@@ -1,0 +1,19 @@
+{{- if and (not ((.Values.global).platform).enabled) .Values.externalKeycloak.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: accelerate-opensearch-dashboards
+  labels:
+    {{- include "acc.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- $vars := merge (dict) . -}}
+    {{- $_ := set $vars "accService" "accelerate-opensearch-dashboards" -}}
+    {{- include "acc.selector" $vars | nindent 6 }}
+  ports:
+  - port: 5601
+    targetPort: 5601
+    protocol: TCP
+    name: http
+{{- end }}

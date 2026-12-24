@@ -1,0 +1,100 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+{{- if not .Values.global.sofySolutionContext }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: '10'
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+{{- end }}
+  labels:
+    app.kubernetes.io/instance: '{{ .Release.Name }}'
+    app.kubernetes.io/managed-by: '{{ .Release.Service }}'
+    app.kubernetes.io/name: trust
+    app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+    app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+    helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+  name: '{{ .Release.Name }}-trust'
+data:
+  main.sh: |-
+    #!/bin/bash -e
+
+    _upload_file() {
+      SERVICEACCOUNT=/var/run/secrets/kubernetes.io/serviceaccount
+      APISERVER=https://kubernetes.default.svc
+      NAMESPACE=$(cat $SERVICEACCOUNT/namespace)
+      TOKEN=$(cat ${SERVICEACCOUNT}/token)
+      export CURL_CA_BUNDLE=$SERVICEACCOUNT/ca.crt
+
+      response=$(curl -si -X PUT \
+        --header "Authorization: Bearer $TOKEN" \
+        --header 'Content-Type: application/yaml' \
+        "$APISERVER/api/v1/namespaces/$NAMESPACE/configmaps/$1" \
+        --write-out "%{http_code}" \
+        --output /dev/null \
+        --data-binary @- <<EOF
+    kind: ConfigMap
+    apiVersion: v1
+    metadata:
+      name: '$1'
+      labels:
+        app.kubernetes.io/instance: '{{ .Release.Name }}'
+        app.kubernetes.io/name: trust
+        app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+        app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+        helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+    binaryData:
+      $2: $(cat "$3" | base64 -w0)
+    EOF
+      )
+
+      echo "PUT => $response"
+
+      if [ "$response" -eq 404 ]; then
+        response=$(curl -si -X POST \
+        --header "Authorization: Bearer $TOKEN" \
+        --header 'Content-Type: application/yaml' \
+        "$APISERVER/api/v1/namespaces/$NAMESPACE/configmaps" \
+        --write-out "%{http_code}" \
+        --output /dev/null \
+        --data-binary @- <<EOF
+    kind: ConfigMap
+    apiVersion: v1
+    metadata:
+      name: '$1'
+      labels:
+        app.kubernetes.io/instance: '{{ .Release.Name }}'
+        app.kubernetes.io/name: trust
+        app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+        app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+        helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+    binaryData:
+      $2: $(cat "$3" | base64 -w0)
+    EOF
+      )
+
+        echo "POST => $response"
+      fi
+    }
+
+    echo Base cacerts has:
+    keytool -list -keystore /etc/pki/ca-trust/extracted/java/cacerts -storepass changeit | grep entries
+
+    # strictly these are certs not ca's, but java's happy doing this and user often wish to trust a server cert.
+    trust extract --filter=certificates --format=java-cacerts --purpose=server-auth /tmp/cacerts.jks
+    trust extract --filter=certificates --format=pem-bundle --purpose=server-auth /tmp/ca-bundle.crt
+
+    echo After re-gen with ingress cert and private cas added:
+    keytool -list -keystore /tmp/cacerts.jks -storepass changeit | grep entries
+
+    echo Converting to pkcs12 format...
+    keytool -J-Dkeystore.pkcs12.certProtectionAlgorithm=NONE \
+     -J-Dkeystore.pkcs12.macAlgorithm=NONE \
+     -importkeystore -srckeystore /tmp/cacerts.jks -srcstorepass changeit \
+     -deststoretype pkcs12 -destkeystore /tmp/cacerts
+
+    echo After cacerts converted to pkcs12:
+    keytool -list -keystore /tmp/cacerts -storepass changeit | grep entries
+
+    _upload_file {{ .Release.Name }}-trust-cacerts cacerts /tmp/cacerts
+    _upload_file {{ .Release.Name }}-trust-ca-bundle ca.crt /tmp/ca-bundle.crt

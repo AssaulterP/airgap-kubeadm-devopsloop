@@ -1,0 +1,62 @@
+LICENSE INFORMATION DOCUMENT	
+ 
+Program Name: 	
+HCL DevOps Loop 2.0.2
+ 
+The following terms apply to the use of the Program: 
+
+Definitions:
+Licensee. For the purposes of this License Information Document, Licensee shall also mean Customer, an End User or other holder of an entitlement to which the License Information Document relates.
+
+Limited use right 	
+As described in the HCLSoftware Master License Agreement available at: https://www.hcl-software.com/resources/master-agreements or the applicable agreement between HCLSoftware and Licensee ("MLA") and this License Information Document, HCLSoftware grants Licensee a limited right to use the Program. This right is limited to the level of Authorized Use defined in License Metric below or other specified level of use, paid for by Licensee and evidenced by the proof of entitlement. Licensee's use may also be subject to other restrictions as prescribed in this License Information Document.
+
+Supporting Programs
+Supporting programs are additional software provided to Licensee to support the operation and functionality of the Program ("Supporting Programs"). Licensee is authorized to install and use the Supporting Programs listed below in accordance with the license grant in the Master License Agreement, the relevant Order or such other relevant agreement for the Program only. The Supporting Programs may not be used for any other purpose. 
+A Supporting Program may be subject to the terms of a separate License Information Document (published here: https://www.hcl-software.com/resources/license-agreements and those terms, if any, shall also apply to the use of that Supporting Program. In the event of conflict, the terms of the respective Supporting Program License Information document supersede the terms of this License Information document, except for the metrics listed under this License Information document. Sufficient entitlements to the Program must be obtained, as a whole, to cover installation and use of all of the Supporting Programs unless separate entitlements are provided within this License Information document. When Licensee's right to use the Program expires or terminates, Licensee must discontinue use, destroy or promptly return all copies of the Supporting Programs to HCLSoftware or the party from whom the Program was acquired. If use of the Supporting Programs is required beyond the limits of the Proof of Entitlement please contact a HCLSoftware sales representative or the relevant third party to obtain the appropriate license. 
+The following Supporting Programs are licensed individually or can be bundled together in the following configuration: 
+
+1. DevOps Loop (Essentials)
+* HCL DevOps Plan
+
+2. DevOps Loop (Standard) 
+* HCL DevOps Test Integrations and APIs
+* HCL DevOps Test UI
+* HCL DevOps Test Performance
+* HCL DevOps Test Hub
+* HCL DevOps Deploy
+
+The entitlement to DevOps Loop (Standard) includes the entitlement to the Program under DevOps Loop (Essentials).
+
+3. DevOps Loop (Premium)
+* HCL DevOps Velocity
+
+The entitlement to DevOps Loop (Premium) includes the entitlement to the Programs listed under DevOps Loop (Essentials) and DevOps Loop (Standard).
+
+Redistributables 	
+The Program may include third party re-distributable components ("Redistributable Code") which Licensee is authorized to install use and redistribute for its own internal business purposes or where permitted and as relevant, as part and in support of Licensee's application. Such use shall be in accordance with any applicable third party license terms and conditions. When Licensee's right to use the Program expires or terminates and unless otherwise agreed to by the Parties in the MLA, Licensee must discontinue use, destroy or promptly return all copies of the Redistributable Code to HCLSoftware.
+
+Privacy	
+Licensee acknowledges and agrees that HCLSoftware may use third party software, cookie and tracking technologies to collect, maintain, process and use analytics data and personal information in gathering product usage statistics and information designed to help improve user experience and/or to tailor	 interactions with users in accordance with the HCLSoftware Privacy Statement, available at:	 https://www.hcl-software.com/legal/privacy. 
+
+AI features included in the Program: Use of data
+To the extent Customer has any right, title, or interest in Input or Output, Customer grants HCLSoftware and its Affiliates a worldwide, royalty free, irrevocable, sub-licensable, transferable and perpetual license to access, use, process, copy, distribute, perform, export, and display, Input and Output in connection with improving HCLSoftware AI for the benefit of the Customer. This section shall survive the expiration or termination of the Agreement.
+
+Program-unique Terms:
+
+Metric
+The following unit of measure applies to Licensee's use of the Program. In the event of any conflict and solely for the purposes of metrics, the metric for DevOps Loop supersedes any other metric listed under the License Information document of any Supporting Program.
+
+"Authorized User"
+An Authorized User is a unique person who is given access to the Program. The Program may be installed on any number of computers or servers and each Authorized User may have simultaneous access to any number of instances of the Program at one time. Licensee must obtain separate, dedicated entitlements for each Authorized User given access to the Program in any manner directly or indirectly (for example: via a multiplexing program, device, or application server) through any means. An entitlement for an Authorized User is unique to that Authorized User and may not be shared, nor may it be reassigned other than for the permanent transfer of the Authorized User entitlement to another person.
+
+Restrictions
+The Program may contain Microsoft Visual Studio SDK code. Licensee is not permitted to use such code to develop extensions to Microsoft Visual Studio.    
+
+
+
+
+
+
+
+

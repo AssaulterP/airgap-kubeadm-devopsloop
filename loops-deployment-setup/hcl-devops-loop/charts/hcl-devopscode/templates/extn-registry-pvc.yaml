@@ -1,0 +1,18 @@
+{{- $rwxStorageClass := index .Values "global" "persistence" "rwxStorageClass" | default "" }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-code-extn-registry-pvc-rwx
+  labels:
+    app: devops-code-extension-registry
+    devops-code: code
+spec:
+  {{- if $rwxStorageClass }}
+  storageClassName: {{ $rwxStorageClass | quote }}
+  {{- end }}
+  accessModes:
+    - {{ .Values.volumes.accessMode | default "ReadWriteMany" }}
+  resources:
+    requests:
+      storage: {{ .Values.volumes.extnregistry.storage | default "20Gi" }}
+---

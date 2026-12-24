@@ -1,0 +1,89 @@
+{{- if and (not ((.Values.global).platform).enabled) .Values.externalKeycloak.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: accelerate-opensearch-security-adminjob
+  labels:
+    {{- include "acc.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 5            # <- retry up to 5 times
+  template:
+    metadata:
+      labels:
+        {{- include "acc.labels" . | nindent 8 }}
+        job: opensearch-security-admin
+    spec:
+      serviceAccountName: {{ .Values.serviceAccountName }}
+      restartPolicy: OnFailure
+      imagePullSecrets:
+        {{- include "acc.imagePullSecrets" . | nindent 8 }}
+      affinity:
+        {{- $vars := merge (dict) . -}}
+        {{- $_ := set $vars "accWorkloadClass" "external" -}}
+        {{- include "acc.nodeAffinity" $vars | nindent 8 }}
+      containers:
+      - name: securityadmin
+        image:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accImageRegistry" .Values.imageRegistry.accelerateRegistry -}}
+            {{- $_ := set $vars "accImageRegistryPath" .Values.imageRegistry.acceleratePath -}}
+            {{- $_ := set $vars "accImageName" "opensearch-server" -}}
+            {{- $_ := set $vars "accImageTag" "1.0.0.2" -}}
+            {{- include "acc.image" $vars | nindent 12 }}
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: OPENSEARCH_INITIAL_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: opensearch-user-passwords
+              key: opensearchAdminPass
+        command:
+        - /bin/bash
+        - -c
+        - |
+          set -euo pipefail
+
+          echo "Waiting for OpenSearch HTTPS endpoint..."
+          for i in {1..60}; do
+            if curl -sk https://{{ .Values.opensearch.masterService }}:9200 >/dev/null 2>&1; then
+              echo "OpenSearch is up."
+              break
+            fi
+            echo "Attempt $i/60..."
+            sleep 10
+          done
+
+          cd /usr/share/opensearch/plugins/opensearch-security/tools
+          ./securityadmin.sh \
+          -cd /usr/share/opensearch/config/opensearch-security \
+          -icl -nhnv \
+          -cacert /usr/share/opensearch/config/certs/root-ca.pem \
+          -cert /usr/share/opensearch/config/certs/admin.pem \
+          -key /usr/share/opensearch/config/certs/admin-key.pem \
+          -h accelerate-opensearch-cluster-master \
+          -p 9200 \
+          || { echo "securityadmin.sh failed"; exit 1; }
+        volumeMounts:
+        - name: opensearch-config
+          mountPath: /usr/share/opensearch/config/opensearch.yml
+          subPath: opensearch.yml
+        - name: opensearch-tls
+          mountPath: /usr/share/opensearch/config/certs
+          readOnly: true
+        - name: opensearch-config
+          mountPath: /usr/share/opensearch/config/opensearch-security/config.yml
+          subPath: config.yml
+        - name: opensearch-config
+          mountPath: /usr/share/opensearch/config/opensearch-security/roles.yml
+          subPath: roles.yml
+        - name: opensearch-config
+          mountPath: /usr/share/opensearch/config/opensearch-security/roles_mapping.yml
+          subPath: roles_mapping.yml
+      volumes:
+      - name: opensearch-config
+        configMap:
+          name: accelerate-opensearch-config
+      - name: opensearch-tls
+        secret:
+          secretName: accelerate-opensearch-tls
+{{- end }}

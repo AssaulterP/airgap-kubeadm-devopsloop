@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ index .Values "mcp-server" "service" "name" }}
+  labels:
+{{ include "hcl-devops-build.labels" . | indent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app: {{ index .Values "mcp-server" "service" "name" }}
+    app.kubernetes.io/instance: "{{ .Release.Name }}"
+  ports:
+    - name: http
+      protocol: TCP
+      port: {{ index .Values "mcp-server" "service" "ports" "http" }}
+      targetPort: {{ index .Values "mcp-server" "service" "ports" "http" }}

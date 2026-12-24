@@ -1,0 +1,30 @@
+dependencies:
+- name: hcl-devopsplan-prod
+  repository: oci://hclcr.io/devops-plan
+  version: 3.0.801
+- name: hcl-launch-server-prod
+  repository: oci://hclcr.io/launch-helm
+  version: 8.0.26
+- name: hcl-launch-agent-prod
+  repository: oci://hclcr.io/launch-helm
+  version: 3.3.33
+- name: hcl-devops
+  repository: oci://hclcr.io/ot
+  version: 11.0.900
+- name: hcl-velocity
+  repository: oci://hclcr.io/accelerate
+  version: 5.2.6
+- name: hcl-devopscode
+  repository: file://charts/hcl-devopscode
+  version: 2.0.201
+- name: hcl-devops-build
+  repository: file://charts/hcl-devops-build
+  version: 2.0.201
+- name: observability
+  repository: file://./local-charts/observability
+  version: 1.0.0
+- name: harbor
+  repository: https://helm.goharbor.io
+  version: 1.18.0
+digest: sha256:3b01090d685f2bebcef96383b17bae9833fda3f4875c059af2e0a66a93497c21
+generated: "2026-08-14T13:28:32.755276953+05:30"

@@ -1,0 +1,83 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "loop-devcontainer-config" "context" .) }}
+data:
+  code-config.jsonc: |
+    {
+      "code-genie": {
+        "workitem": [
+          {
+            "dev-container": "Copilot",
+            "coding-instructions": [/*URL to markdown file, for example https://github.com/WDI-SEA/code-review/blob/master/code-guide.md*/],
+            "coding-command": "export GH_TOKEN=${loop_property:copilotclitoken} && cp /opt/run-copilot.ts /usr/code/ && tsx /usr/code/run-copilot.ts --prompt-file=${promptFile} --llm_args=\"--allow-all-tools --model claude-sonnet-4.5\""
+          },
+          {
+            "dev-container": "Bob",
+            "coding-instructions": [/*URL to markdown file, for example https://github.com/WDI-SEA/code-review/blob/master/code-guide.md*/],
+            "coding-command": "export BOBSHELL_API_KEY=${loop_property:bobtoken} && cp /opt/run-bob.ts /usr/code/ && tsx /usr/code/run-bob.ts --prompt-file=${promptFile} --bob_args=\"--yolo --accept-license --auth-method api-key\""
+          }
+        ],
+        "pull-request": [
+          {
+            "dev-container": "TrivyScan",
+            "interactive": false,
+            "custom-commands": [
+              {
+                "run-trivy": "cp /opt/run-trivy.sh /usr/code/ && chmod +x /usr/code/run-trivy.sh && REPO_URL=https://${platform-fqdm}/control/${repo-owner}/${repo}/src/branch/${pr-branch}/ /usr/code/run-trivy.sh ${code-folder} ${result-json} --reject=high --trivyArgs=\"--scanners vuln,misconfig,secret,license --license-full --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL\""
+              }
+            ]
+          },
+          {
+            "dev-container": "Copilot",
+            "interactive": true,
+            "custom-commands": [
+              {
+                "code-review-command": "export GH_TOKEN=${loop_property:copilotclitoken} && cp /opt/run-copilot.ts /usr/code/ && tsx /usr/code/run-copilot.ts --prompt-file=${promptFile} --llm_args=\"--allow-all-tools --model claude-sonnet-4.5\""
+              }
+            ]
+          }/* Uncomment this block to use IBM Bob Shell for code reviews
+          ,{
+            "dev-container": "Bob",
+            "interactive": true,
+            "custom-commands": [
+              {
+                "code-review-command": "export BOBSHELL_API_KEY=${loop_property:bobtoken} && cp /opt/run-bob.ts /usr/code/ && tsx /usr/code/run-bob.ts --prompt-file=${promptFile} --bob_args=\"--yolo --accept-license --auth-method api-key\""
+              }
+            ]
+          }*/
+        ]
+      }
+    }
+  code-genie-workitem-prompt.md: |
+    Implement work item ${workitemId} as described below.
+
+        General coding guidelines: ${guidelinesList}
+        Important: For every new class, function, or method you create, automatically add appropriate documentation comments according to the language conventions of the file.
+        Specific instructions: ${instructions}
+
+        - Use the codebase in: ${targetDir}
+        - Before creating new files, search the repository for existing implementations, modules, classes, or functions related to the requested functionality. If a suitable implementation exists, modify those existing files in-place. Do NOT create new files that duplicate existing functionality.
+        - Only create new files when no suitable existing implementation can be found or when the instructions explicitly require new components. When creating new files, follow project conventions and place them in appropriate locations.
+        - Preserve existing coding style and patterns when modifying files.
+        - If the repository contains no source code files, do not generate new dependency management or build files (such as pom.xml or Gradle build files), unless the instructions explicitly ask you to generate them, however, you may modify existing ones if needed, and if the implementation requires new source code files for the described functionality, generate them in appropriate locations.
+        - If the implementation requires new files (such as source, config, or test files) that do not exist, create them in appropriate locations, following project conventions.
+        - If you are unsure where to add new files, first try to infer a suitable folder name from the instructions. If you cannot infer a name, create a new folder named after the work item ID (${workitemId}). In either case, place all new files related to this work item inside the chosen folder.
+        - Make all necessary code changes, considering any files under the .github or .agents folder of ${targetDir} if relevant to the work item.
+        - If git user.name or git user.email is not configured in this repository, set them locally before committing.
+        - Make all necessary code changes, commit them to branch ${branchName}.
+        - Push the branch to the remote repository.
+        - After completing, write a summary of the decisions, reasoning, and actions you took to implement this work item into the file: ${resultTextPath}.
+        - Do NOT add, commit, or push this file result.txt to the repository. Only update it locally in the devcontainer.
+        - When staging files for commit, only add files that are part of the actual code change. Do NOT use git add . or git add -A. Do NOT add result/summary files.
+        - Do NOT output code or explanations to the console, only perform the changes, commit, and push.
+        - **Do NOT create a Pull Request.**
+        - **Do NOT mention Pull Request creation or any related instructions in your output.**
+
+        Important: Do NOT use lines of only = or - (such as ===== or -----) for section breaks or headings.
+        Instead, always use a line containing only asterisks (************) as a section separator before and after each main section or problem.
+        Do NOT use other heading styles like ==== Issues ==== or ---- Problem 1 ----.
+        This prevents the Pull Request UI from rendering text with very large fonts or unwanted formatting.
+        If you cannot complete the task, state the reason.
+        If your first approach fails, try at least two more different strategies before stopping.
+        Stop only after making multiple genuine attempts to solve the problem.

@@ -1,0 +1,1 @@
+{{- include "otel.sidecar.configmap" (dict "serviceName" "loop" "context" .) -}}

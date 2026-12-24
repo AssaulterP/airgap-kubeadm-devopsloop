@@ -1,0 +1,83 @@
+{{- if .Values.enabled }}
+Observability Stack Successfully Deployed! (Hybrid Architecture)
+
+Components:
+- OpenTelemetry Collector (Official Chart): {{ .Release.Name }}-otel-collector-opentelemetry-collector
+  - Mode: DaemonSet (runs on all nodes)
+  - Chart: open-telemetry/opentelemetry-collector v0.97.1
+- Data Prepper (Custom): {{ include "observability.fullname" . }}-data-prepper
+  - Deployment: Custom implementation (no official chart available)
+
+OpenSearch Connection:
+- Host: {{ include "observability.opensearchHost" . }}
+- URL: {{ include "observability.opensearchUrl" . }}
+
+OTLP Endpoints for Applications:
+- gRPC: {{ .Release.Name }}-otel-collector-opentelemetry-collector:4317
+- HTTP: {{ .Release.Name }}-otel-collector-opentelemetry-collector:4318/v1/traces
+
+Data Flow:
+  Applications → OTel Collector → Data Prepper → OpenSearch
+                        ↓
+                Container Logs (filelog)
+                Prometheus Metrics
+                Host Metrics
+                Kubelet Stats
+
+OpenSearch Dashboards:
+Access your existing OpenSearch Dashboards to view:
+- Trace Analytics (Observability → Trace Analytics)
+- Service Maps (Observability → Trace Analytics → Services)
+- Application Analytics (Observability → Application Analytics)
+- Logs (Discover → ss4o_logs-*)
+- Metrics (Discover → ss4o_metrics-*)
+
+Next Steps:
+1. Instrument your applications to send traces to the OTLP endpoints
+2. Annotate pods with prometheus.io/scrape="true" for metrics collection
+3. Check OpenSearch Dashboards for incoming telemetry data
+
+Troubleshooting:
+- Check OTel Collector logs: kubectl logs -l app.kubernetes.io/name=opentelemetry-collector -n {{ .Release.Namespace }}
+- Check Data Prepper logs: kubectl logs -l app.kubernetes.io/component=data-prepper -n {{ .Release.Namespace }}
+- Debug config: kubectl get configmap {{ .Release.Name }}-otel-collector-opentelemetry-collector -o yaml
+
+{{- if and (eq (include "observability.blackboxEnabled" .) "true") (eq (include "observability.blackboxPersistenceEnabled" .) "true") }}
+Diagnostic Archival:
+- CronJob: {{ .Release.Name }}-otel-archival
+  - Schedule: {{ .Values.archival.schedule }}
+  - Archives rotated files older than {{ .Values.archival.fileAgeMinutes }} minutes
+  - Retains bundles for {{ .Values.archival.retentionDays }} days
+  - Bundles path: /var/lib/otel/archive/bundles/
+  - Naming: diag_bundle_YYYYMMDD_HHMM.tar.gz
+  - PVC: {{ .Release.Name }}-otel-blackbox-archive (shared with OTel Collector)
+  NOTE: The archival CronJob and OTel Collector share an RWO PVC.
+        Kubernetes schedules both pods on the same node automatically.
+{{- if .Values.archival.s3.enabled }}
+
+S3 Diagnostic Offloading:
+- Bucket: {{ .Values.archival.s3.bucket }}
+- Prefix: {{ .Values.archival.s3.prefix }}/bundles/
+- Credentials: Secret "{{ .Values.archival.s3.existingSecret }}"
+- Bundles are uploaded after each archival run; .uploaded markers prevent re-upload.
+- Logs: kubectl logs -l app.kubernetes.io/component=otel-archival -n {{ .Release.Namespace }}
+{{- end }}
+{{- end }}
+
+{{- $awss3Exp := .Values.otelCollector.exporters.awss3 | default dict }}
+{{- if index $awss3Exp "enabled" }}
+S3 Real-Time Streaming (awss3 exporter):
+- Bucket: {{ index $awss3Exp "config" "s3uploader" "s3_bucket" }}
+- Prefix: {{ index $awss3Exp "config" "s3uploader" "s3_prefix" }}
+- Partition: {{ index $awss3Exp "config" "s3uploader" "s3_partition" }}
+  Raw OTLP JSON is streamed to S3 in real-time by the OTel Collector.
+{{- end }}
+
+Architecture Benefits:
+✅ Official OTel Chart - Community maintained, production-tested
+✅ Simplified Interface - Parent chart uses simple observability.* values
+✅ Custom Data Prepper - Tailored to your OpenSearch integration
+✅ Auto-discovery - Finds OpenSearch from hcl-devopsplan-prod automatically
+{{- else }}
+Observability stack is disabled. Set observability.enabled=true to deploy.
+{{- end }}

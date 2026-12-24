@@ -1,0 +1,95 @@
+{{- if and .Values.enabled .Values.dataPrepper.enabled (eq (include "observability.opensearchIngestionEnabled" .) "true") -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "observability.fullname" . }}-index-template
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+spec:
+  template:
+    metadata:
+      labels:
+        app: index-template-setup
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: setup
+          image: curlimages/curl:latest
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              OS_URL="{{ include "observability.opensearchUrl" . }}"
+              
+              echo "Waiting for OpenSearch..."
+              until curl -sk -u "$OS_USERNAME:$OS_PASSWORD" "$OS_URL/_cluster/health" | grep -q '"status"'; do
+                sleep 5
+              done
+              
+              echo "Creating otel-v1-apm-span index template..."
+              curl -sk -X PUT "$OS_URL/_index_template/otel-v1-apm-span-index-template" \
+                -u "$OS_USERNAME:$OS_PASSWORD" \
+                -H "Content-Type: application/json" \
+                -d '{
+                  "index_patterns": ["otel-v1-apm-span-*"],
+                  "priority": 200,
+                  "template": {
+                    "settings": {
+                      "number_of_shards": 1,
+                      "number_of_replicas": 1
+                    },
+                    "mappings": {
+                      "dynamic": true,
+                      "date_detection": false,
+                      "properties": {
+                        "traceId": { "type": "keyword" },
+                        "spanId": { "type": "keyword" },
+                        "parentSpanId": { "type": "keyword" },
+                        "name": { "type": "keyword" },
+                        "kind": { "type": "keyword" },
+                        "startTime": { "type": "date_nanos" },
+                        "endTime": { "type": "date_nanos" },
+                        "durationInNanos": { "type": "long" },
+                        "serviceName": { "type": "keyword" },
+                        "traceGroup": { "type": "keyword" },
+                        "events": { "type": "nested" },
+                        "links": { "type": "nested" },
+                        "status": {
+                          "properties": {
+                            "code": { "type": "integer" },
+                            "message": { "type": "keyword" }
+                          }
+                        },
+                        "traceGroupFields": {
+                          "properties": {
+                            "durationInNanos": { "type": "long" },
+                            "endTime": { "type": "date_nanos" },
+                            "statusCode": { "type": "integer" }
+                          }
+                        }
+                      }
+                    },
+                    "aliases": {
+                      "otel-v1-apm-span": {
+                        "is_write_index": true
+                      }
+                    }
+                  }
+                }'
+              
+              echo ""
+              echo "Index template created successfully!"
+          env:
+            - name: OS_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "observability.opensearchSecret" . }}
+                  key: {{ .Values.opensearch.usernameKey }}
+            - name: OS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "observability.opensearchSecret" . }}
+                  key: {{ .Values.opensearch.passwordKey }}
+{{- end }}

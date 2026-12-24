@@ -1,0 +1,167 @@
+# Default values for HCL DevOps Deploy Server Helm Chart.
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+
+# Globals for use with the Nexus platform
+global:
+  domain: ""
+  imageRegistry: "hclcr.io"
+  externalImageRegistry: ""  # Airgap, location of "external" image(s) ie. MySQL
+  imagePullSecrets: []
+
+  hclCertSecretName: ""
+  privateCaBundleSecretName: ""
+
+  ambassadorId: ""
+
+  rationalLicenseKeyServer: ""
+
+  platform:
+    enabled: false
+    path: ""
+    oidc:
+      issuerPath: ""
+      authorizationPath: ""
+      tokenPath: ""
+      userinfoPath: ""
+      introspectionPath: ""
+      jwksPath: ""
+      logoutPath: ""
+
+# HCL DevOps Deploy Server Version
+version: "8.2.2.1"
+
+# Number of replicas/instances of the server and distributed-front-end
+replicas:
+  server: 1
+  dfe: 0
+
+image:
+  pullPolicy: IfNotPresent
+  secret: ""
+
+service:
+  type: ClusterIP
+  ## @param service.annotations Annotations for main server service
+  ##
+  annotations: {}
+  ## @param service.annotations Annotations for distributed front end service
+  ##
+  dfeAnnotations: {}
+  ## @param service.loadBalancerClass Load balancer class if service type is `LoadBalancer`
+  ## ref: https://kubernetes.io/docs/concepts/services-networking/service/#load-balancer-class
+  ##
+  loadBalancerClass: ""
+  ## @param service.loadBalancerSourceRanges Addresses that are allowed when service is LoadBalancer
+  ## https://kubernetes.io/docs/tasks/access-application-cluster/configure-cloud-provider-firewall/#restrict-access-for-loadbalancer-service
+  ##
+  ## loadBalancerSourceRanges:
+  ## - 10.10.10.0/24
+  ##
+  loadBalancerSourceRanges: []
+
+emissary:
+  host:
+    enabled: true
+    authority: none
+
+  listener:
+    httpsPort: 8443
+    httpPort: 8080
+    wssPort: 7919
+    securityModel: XFP
+    l7Depth: 0
+
+statefulset:
+  ## @param service.annotations Annotations for main server statefulset
+  ##
+  annotations: {}
+  ## @param service.annotations Annotations for distributed front end statefulset
+  ##
+  dfeAnnotations: {}
+  topologySpreadConstraints:
+    enabled: false
+    maxSkew: 1
+    topologyKey: "kubernetes.io/arch"
+    whenUnsatisfiable: ScheduleAnyway
+
+database:
+  type: "mysql"         # Ignored if database.createDatabase=true
+  name: "deploydb"
+  hostname: ""          # Ignored if database.createDatabase=true
+  username: "dbuser"
+  port: ""              # Ignored if database.createDatabase=true
+  jdbcConnUrl: ""
+  fetchDriver: true
+  driverVersion: ""
+  driverUrl: ""
+  createDatabase: false  # Automatically create a MySQL database
+  dbVolume:             # Only used if createDatabase is true
+    storageClassName: ""
+    size: "20Gi"
+
+secureConnections:
+  required: true
+  tlsSecret: ""
+
+secret:
+  name: ""
+
+license:
+  accept: false
+  serverUrl: ""
+
+persistence:
+  enabled: true
+  useDynamicProvisioning: true
+  fsGroup: "1001"
+
+extLibVolume:
+  name: "ext-lib"
+  existingClaimName: ""
+  configMapName: ""
+  storageClassName: ""
+  size: ""
+  accessMode: "ReadWriteOnce"
+
+appDataVolume:
+  name: "appdata"
+  existingClaimName: ""
+  storageClassName: ""
+  size: "20Gi"
+  accessMode: "ReadWriteOnce"
+
+ingress:
+  host: ""
+  dfehost: ""
+  wsshost: ""
+  tlsSecret: ""
+  path: "/"
+
+resources:
+  constraints: 
+    enabled: true
+  limits:
+    cpu: 4000m
+    memory: 8Gi
+  requests:
+    cpu: 200m
+    memory: 600Mi
+
+javaContainerOptions:
+  activeProcessorCount: 2
+  maxRAMPercentage: 70
+
+readinessProbe:
+  initialDelaySeconds: 30
+  periodSeconds: 30
+  failureThreshold: 10
+
+livenessProbe:
+  initialDelaySeconds: 300
+  periodSeconds: 300
+  failureThreshold: 3
+
+# Install containerized Deploy agent
+agent:
+  enabled: false

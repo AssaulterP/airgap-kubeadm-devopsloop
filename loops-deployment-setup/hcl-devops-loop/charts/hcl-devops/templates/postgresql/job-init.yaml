@@ -1,0 +1,105 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    app.kubernetes.io/instance: '{{ .Release.Name }}'
+    app.kubernetes.io/managed-by: '{{ .Release.Service }}'
+    app.kubernetes.io/name: postgresql-init
+    app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+    app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+    helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+  name: '{{ .Release.Name }}-postgresql-init{{ .Release.Revision }}'
+spec:
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      annotations:
+        productVersion: "11.0.9"
+      labels:
+        app.kubernetes.io/instance: '{{ .Release.Name }}'
+        app.kubernetes.io/managed-by: '{{ .Release.Service }}'
+        app.kubernetes.io/name: postgresql-init
+        app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+        app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+        helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/arch
+                operator: In
+                values:
+                - amd64
+      containers:
+      - command:
+        - /bin/create-users.sh
+        env:
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: postgresql-password
+              name: '{{ .Release.Name }}-postgresql'
+        - name: PGPASSWORD
+          value: $(POSTGRES_PASSWORD)
+        - name: POSTGRES_USER
+          value: {{ tpl .Values.postgresql.username . }}
+        - name: PGUSER
+          value: $(POSTGRES_USER)
+{{- if .Values.postgresql.external }}
+        - name: PGSSLMODE
+          value: '{{ tpl .Values.postgresql.params.sslmode . }}'
+        - name: PGSSLROOTCERT
+          value: /usr/share/pki/ingress/ca.crt
+{{- end }}
+        image: '{{ (default (default (ternary (regexReplaceAll .Values.sofy.imageRegistryRegex .Values.global.hclImageRegistry .Values.sofy.imageRegistryRepl) .Values.imageRegistry .Values.global.sofySolutionContext) .Values.global.imageRegistry) .Values.postgresql.registry) }}/{{ regexReplaceAll .Values.imageRepoRegex .Values.postgresql.image .Values.imageRepoRepl }}'
+        imagePullPolicy: IfNotPresent
+        name: main
+{{- if .Values.postgresql.job.resources }}
+        resources: {{- toYaml .Values.postgresql.job.resources | nindent 10 }}
+{{- end }}
+{{- template "testhub.container.security-context" .Values.containerSecurityContext }}
+        volumeMounts:
+        - name: scripts
+          mountPath: /bin/create-users.sh
+          subPath: create-users.sh
+        - name: ca-bundle
+          mountPath: "/usr/share/pki/ingress"
+{{- range $key, $value := .Values.postgresql.dbs }}
+{{- if ne $value.state "absent" }}
+{{- if not $value.owner }}
+        - name: '{{ $key }}-pwd'
+          mountPath: /pwds/{{ $key }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if include "testhub.hclImagePullSecret" . }}
+      imagePullSecrets:
+      - name: '{{ include "testhub.hclImagePullSecret" . }}'
+{{- end }}
+      initContainers:
+{{- template "testhub.initContainers.pg-isready" (merge (dict "dbName" "postgres" "secret" (printf "%s-postgresql" .Release.Name)) .) }}
+      restartPolicy: Never
+      hostIPC: false
+      hostNetwork: false
+      hostPID: false
+{{- template "testhub.pod.security-context" $ }}
+      serviceAccountName: '{{ .Release.Name }}-postgresql'
+      volumes:
+      - name: scripts
+        configMap:
+          defaultMode: 365
+          name: '{{ .Release.Name }}-postgresql-init-sh'
+      - name: ca-bundle
+        configMap:
+          name: '{{ .Release.Name }}-trust-ca-bundle'
+{{- range $key, $value := .Values.postgresql.dbs }}
+{{- if ne $value.state "absent" }}
+{{- if not $value.owner }}
+      - name: {{ $key }}-pwd
+        secret:
+          secretName: {{ tpl (default (print "{{ .Release.Name }}-" $key) $value.secret) $ }}
+{{- end }}
+{{- end }}
+{{- end }}

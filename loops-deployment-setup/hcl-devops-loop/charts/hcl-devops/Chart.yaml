@@ -1,0 +1,18 @@
+apiVersion: v2
+appVersion: 11.0.9-202606110920-114a03de8d
+description: DevOps Test Hub - Speed innovation with continuous testing
+icon: 'data:'
+keywords:
+- Commercial
+- Automation
+- amd64
+- RHOCP
+- CI/CD
+- mock
+- stub
+- test
+- virtualization
+- virtualservice
+kubeVersion: '>=1.30-0'
+name: hcl-devops
+version: 11.0.900

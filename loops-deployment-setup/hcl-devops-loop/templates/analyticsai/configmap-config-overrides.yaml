@@ -1,0 +1,47 @@
+{{- $configOverrides := include "devops-platform.analyticsaiConfigOverridesJson" . | fromJson }}
+{{- $promptFiles := $configOverrides.promptFiles | default dict }}
+{{- $contextFiles := $configOverrides.contextFiles | default dict }}
+{{- $configFiles := $configOverrides.configFiles | default dict }}
+{{- $defaultTaskFiles := $configOverrides.defaultTaskFiles | default dict }}
+{{- $defaultTaskIconFiles := $configOverrides.defaultTaskIconFiles | default dict }}
+{{- $hasPromptFiles := gt (len $promptFiles) 0 }}
+{{- $hasContextFiles := gt (len $contextFiles) 0 }}
+{{- $hasConfigFiles := gt (len $configFiles) 0 }}
+{{- $hasDefaultTaskFiles := gt (len $defaultTaskFiles) 0 }}
+{{- $hasDefaultTaskIconFiles := gt (len $defaultTaskIconFiles) 0 }}
+{{- if and ($configOverrides.enabled | default false) (or $hasPromptFiles $hasContextFiles $hasConfigFiles $hasDefaultTaskFiles $hasDefaultTaskIconFiles) }}
+{{- $approxPayloadBytes := len (toJson (dict "promptFiles" $promptFiles "contextFiles" $contextFiles "configFiles" $configFiles "defaultTaskFiles" $defaultTaskFiles "defaultTaskIconFiles" $defaultTaskIconFiles)) }}
+{{- if gt $approxPayloadBytes 900000 }}
+{{- fail (printf "analyticsai.configOverrides payload is too large (%d bytes approx). Keep promptFiles/contextFiles/configFiles/defaultTaskFiles/defaultTaskIconFiles under ~900000 bytes total to stay below Kubernetes ConfigMap size limits." $approxPayloadBytes) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "analyticsai-config-overrides" "context" .) }}
+  labels:
+      {{- include "devops-platform.labels" (dict "componentName" "analyticsai-config-overrides" "context" .) | nindent 6 }}
+data:
+{{- range $filename := keys $promptFiles | sortAlpha }}
+  {{ $filename }}: |-
+    {{- index $promptFiles $filename | nindent 4 }}
+{{- end }}
+{{- range $filename := keys $contextFiles | sortAlpha }}
+  context__{{ $filename }}: |-
+    {{- index $contextFiles $filename | nindent 4 }}
+{{- end }}
+{{- range $filename := keys $configFiles | sortAlpha }}
+  config__{{ $filename }}: |-
+    {{- index $configFiles $filename | nindent 4 }}
+{{- end }}
+{{- range $filename := keys $defaultTaskFiles | sortAlpha }}
+  defaultTask__{{ $filename }}: |-
+    {{- index $defaultTaskFiles $filename | nindent 4 }}
+{{- end }}
+{{- if $hasDefaultTaskIconFiles }}
+binaryData:
+{{- range $filename := keys $defaultTaskIconFiles | sortAlpha }}
+  defaultTaskIcon__{{ $filename }}: |-
+    {{- index $defaultTaskIconFiles $filename | b64enc | nindent 4 }}
+{{- end }}
+{{- end }}
+{{- end }}

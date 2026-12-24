@@ -1,0 +1,51 @@
+{{- if not .Values.postgresql.external }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/instance: '{{ .Release.Name }}'
+    app.kubernetes.io/managed-by: '{{ .Release.Service }}'
+    app.kubernetes.io/name: postgresql
+    app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+    app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+    helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+  name: '{{ .Release.Name }}-postgresql'
+data:
+  postgresql.conf: |
+    listen_addresses = '*'
+    port = '{{ .Values.postgresql.port }}'
+{{- $totalConnections := 1 }}
+{{- range $key, $value := .Values.postgresql.dbs }}
+{{- if hasKey $value "connections" }}
+{{- $totalConnections = add $totalConnections $value.connections }}
+{{- end }}
+{{- end }}
+    max_connections = '{{ $totalConnections }}'
+    fsync = 'on'
+    max_wal_size = '400MB'
+    max_wal_senders = '16'
+    wal_level = 'replica'
+    wal_keep_size = '128MB'
+    hot_standby = 'on'
+    log_connections = 'false'
+    log_disconnections = 'false'
+    log_hostname = 'false'
+    log_lock_waits = on
+    lock_timeout = 1min
+    client_min_messages = 'error'
+    # Actual max RAM = shared_buffers + (temp_buffers + work_mem) * max_connections
+    shared_buffers = '12MB'
+    work_mem = '1MB'
+    deadlock_timeout = 30s
+{{- if .Values.postgresql.debugEnabled }}
+    shared_preload_libraries = 'pg_stat_statements'
+    pg_stat_statements.max = 10000
+    pg_stat_statements.track = all
+{{- end }}
+  pg_hba.conf: |
+    local    all             all                                     md5
+    host     all             all        0.0.0.0/0                    md5
+    host     all             all        ::/0                         md5
+    host     all             all        127.0.0.1/32                 md5
+    host     all             all        ::1/128                      md5
+{{- end }}

@@ -1,0 +1,30 @@
+{{- if and (or .Values.harbor.enabled (default false .Values.platform.harbor.enabled)) (.Capabilities.APIVersions.Has "getambassador.io/v2") }}
+
+apiVersion: getambassador.io/v2
+kind: Mapping
+
+metadata:
+  labels:
+    {{- include "devops-platform.labels" (dict "componentName" "harbor-mapping" "context" .) | nindent 4 }}
+
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "harbor" "context" .) }}
+
+spec:
+
+{{- if .Values.global.ambassadorID }}
+  ambassador_id: [ '{{ .Values.global.ambassadorID }}' ]
+{{- end }}
+
+  bypass_auth: true
+
+  host: harbor.{{ .Values.global.domain }}
+
+  prefix: /
+
+  rewrite: ''
+
+  service: http://harbor:80
+
+  timeout_ms: 60000
+
+{{- end }}

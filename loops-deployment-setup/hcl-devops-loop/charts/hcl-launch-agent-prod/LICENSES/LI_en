@@ -1,0 +1,34 @@
+LICENSE INFORMATION DOCUMENT
+
+Program Name:
+
+HCL DevOps Deploy 8.2.2.x
+
+
+The following terms apply to the use of the Program:
+
+Definitions:
+Licensee. For the purposes of this License Information Document, Licensee shall also mean Customer, an End User or other holder of an entitlement to which the License Information Document relates.
+
+ Limited use right
+As described in the HCLSoftware Master License Agreement available at: https://www.hcl-software.com/resources/master-agreements or the applicable agreement between HCLSoftware and Licensee ("MLA") and this License Information Document, HCLSoftware grants Licensee a limited right to use the Program. This right is limited to the level of Authorized Use defined in License Metric below or other specified level of use, paid for by Licensee and evidenced by the proof of entitlement. Licensee's use may also be subject to other restrictions as prescribed in this License Information Document.
+
+Source Components
+The Program may include some components in source code form ("Source Components"). Licensee may use Source Components for internal use only, provided such use is within the limits of the license rights under this License Information document and MLA, provided however that Licensee may not alter or delete any copyright information or notices contained in the Source Components. HCLSoftware provides the Source Components without obligation of support and "AS IS", WITH NO WARRANTY OF ANY KIND, EITHER EXPRESS OR IMPLIED, INCLUDING THE WARRANTY OF TITLE, NON-INFRINGEMENT OR NON-INTERFERENCE AND THE IMPLIED WARRANTIES AND CONDITIONS OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE.
+
+Data Privacy Disclaimer
+When enabled by Licensee, error messages may be aggregated and made available to the third-party LLMs. Licensee is solely responsible for ensuring that no personal data, sensitive personal data, or other confidential information is provided in a manner that may be included in such error messages. HCLSoftware disclaims all responsibility and liability for any disclosure of information resulting from Licensee's breach of this obligation.
+
+ Metric
+The following units of measure may apply to Licensee's use of the Program:
+
+"Agent"
+Agent is the unit of measure by which the Program can be licensed. An agent is a Program agent installed on the deployment target to execute the requested deployments.
+
+"zOS Agent"
+zOS Agent is the unit of measure by which the Program can be licensed. A zOS agent is a Program agent installed on the z/OS operating system deployment target to execute the requested deployments in z/OS.
+
+
+
+AI features included in the Program: Use of data
+The Program includes functionality designed to facilitate a connection to third-party AI services (e.g., via API). Licensee acknowledges that use of such features requires Licensee to maintain its own valid agreement and/or API keys with the respective third-party provider. HCLSoftware is not a party to such third-party agreements. Licensee is solely responsible for ensuring that its Input and use of Output comply with the third-party provider's terms of service and privacy policies. Any data processing performed by the Program to facilitate this connection is subject to the HCLSoftware Data Processing Addendum and HCLSoftware Privacy Statement as applicable.

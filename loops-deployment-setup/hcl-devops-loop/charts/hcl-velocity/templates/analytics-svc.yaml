@@ -1,0 +1,24 @@
+{{- if and (not ((.Values.global).platform).enabled) .Values.externalKeycloak.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: accelerate-opensearch-cluster-master
+  labels:
+    {{- include "acc.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- $vars := merge (dict) . -}}
+    {{- $_ := set $vars "accService" "accelerate-opensearch-node1" -}}
+    {{- include "acc.selector" $vars | nindent 6 }}
+  ports:
+  - port: 9200
+    targetPort: 9200
+    name: http
+  - port: 9600
+    targetPort: 9600
+    name: performance
+  - port: 9300 # Cluster state synchronization, Data replication between nodes, Internal cluster communication
+    targetPort: 9300
+    name: transport
+{{- end }}

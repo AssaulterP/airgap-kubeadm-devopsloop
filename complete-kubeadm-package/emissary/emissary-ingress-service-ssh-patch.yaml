@@ -1,0 +1,27 @@
+spec:
+  ports:
+  - name: control-ssh
+    port: 9022  
+    #protocol: TCP  
+    targetPort: 9022
+    #nodePort: 32221
+
+  - name: https 
+    port: 443  
+    targetPort: 8443
+    #nodePort: <optional>
+
+  - name: http 
+    port: 80  
+    targetPort: 8080
+    #nodePort: <optional>
+
+  - name: deploy-wss
+    port: 7919
+    targetPort: 7919
+    #nodePort: <optional>
+
+  - name: build-wss
+    port: 7920
+    targetPort: 7920
+    #nodePort: <optional>

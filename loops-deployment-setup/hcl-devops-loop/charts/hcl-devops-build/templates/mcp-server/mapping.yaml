@@ -1,0 +1,28 @@
+{{- if (.Capabilities.APIVersions.Has "getambassador.io/v2") }}
+apiVersion: getambassador.io/v2
+kind: Mapping
+metadata:
+  name: {{ .Release.Name }}-build-mcp-server-mapping
+  labels:
+{{ include "hcl-devops-build.labels" . | indent 4 }}
+spec:
+  host: {{ .Values.global.domain }}
+  prefix: {{ index .Values "mcp-server" "ingress" "path" }}
+  rewrite: ""
+  service: http://{{ index .Values "mcp-server" "service" "name" }}:{{ index .Values "mcp-server" "service" "ports" "http" }}
+  bypass_auth: true
+---
+# Additional Mapping for OAuth-protected resource.
+apiVersion: getambassador.io/v2
+kind: Mapping
+metadata:
+  name: {{ .Release.Name }}-build-mcp-server-oauth-mapping
+  labels:
+{{ include "hcl-devops-build.labels" . | indent 4 }}
+spec:
+  bypass_auth: true
+  host: {{ .Values.global.domain }}
+  prefix: /.well-known/oauth-protected-resource{{ index .Values "mcp-server" "ingress" "path" }}
+  rewrite: ""
+  service: http://{{ index .Values "mcp-server" "service" "name" }}:{{ index .Values "mcp-server" "service" "ports" "http" }}
+{{- end }}

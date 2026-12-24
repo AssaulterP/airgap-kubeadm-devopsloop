@@ -1,0 +1,228 @@
+{{- if not .Values.postgresql.external }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  labels:
+    app.kubernetes.io/component: primary
+    app.kubernetes.io/instance: '{{ .Release.Name }}'
+    app.kubernetes.io/managed-by: '{{ .Release.Service }}'
+    app.kubernetes.io/name: postgresql
+    app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+    app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+    helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+  name: '{{ .Release.Name }}-postgresql'
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: '{{ .Release.Name }}'
+      app.kubernetes.io/name: postgresql
+      app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+      role: primary
+  serviceName: '{{ .Release.Name }}-postgresql-headless'
+  template:
+    metadata:
+      annotations:
+        checksum/config: '{{ include (print $.Template.BasePath "/postgresql/configmap.yaml") . | sha256sum }}'
+        productVersion: "11.0.9"
+      labels:
+        app.kubernetes.io/component: primary
+        app.kubernetes.io/instance: '{{ .Release.Name }}'
+        app.kubernetes.io/name: postgresql
+        app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+        role: primary
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/arch
+                operator: In
+                values:
+                - amd64
+{{- if .Values.priorityClassName }}
+      priorityClassName: '{{ .Values.priorityClassName }}'
+{{- end }}
+{{- if .Values.postgresql.migrate.enabled }}
+      initContainers:
+      - name: mount-old
+        image: '{{ (default (default (ternary (regexReplaceAll .Values.sofy.imageRegistryRegex .Values.global.hclImageRegistry .Values.sofy.imageRegistryRepl) .Values.imageRegistry .Values.global.sofySolutionContext) .Values.global.imageRegistry) .Values.postgresql.migrate.registry) }}/{{ regexReplaceAll .Values.imageRepoRegex .Values.postgresql.migrate.image .Values.imageRepoRepl }}'
+        imagePullPolicy: IfNotPresent
+        env:
+{{- template "testhub.postgresql.env" . }}
+        command:
+          - /bin/bash
+          - -c
+          - -e
+          - |
+            IMAGE_POSTGRES_VERSION=$(postgres -V | sed -n 's/^postgres (PostgreSQL) \([0-9]\+\).*/\1/p')
+            if [[ -f "${PGDATA}/postmaster.pid" ]] && [[ -f "${PGDATA}/PG_VERSION" ]] && [[ "$(cat ${PGDATA}/PG_VERSION)" -eq "${IMAGE_POSTGRES_VERSION}" ]]; then
+              echo "** Attempting to recover from improper shutdown **"
+              # Delete old process id, start and stop postgres to recover from improper shutdown e.g backup while postgres running
+              rm -f ${PGDATA}/postmaster.pid
+              chmod 700 ${PGDATA}
+              pg_ctl start
+              pg_ctl stop
+            fi
+            
+            echo "** Copying old PostgreSQL files **"
+            mkdir -p {{ include "testhub.postgresql.mount.path" . }}/${IMAGE_POSTGRES_VERSION}/bin
+            cp -r /usr/lib/postgresql/${IMAGE_POSTGRES_VERSION}/bin/* {{ include "testhub.postgresql.mount.path" . }}/${IMAGE_POSTGRES_VERSION}/bin
+            echo "** Copy complete **"
+        volumeMounts:
+{{- template "testhub.postgresql.volumeMounts" . }}
+{{- if .Values.postgresql.resources }}
+        resources: {{- toYaml .Values.postgresql.resources | nindent 10 }}
+{{- end }}
+{{- template "testhub.container.security-context" (mergeOverwrite .Values.containerSecurityContext (dict "readOnlyRootFilesystem" false) ) }}
+      - name: migrate
+        image: '{{ (default (default (ternary (regexReplaceAll .Values.sofy.imageRegistryRegex .Values.global.hclImageRegistry .Values.sofy.imageRegistryRepl) .Values.imageRegistry .Values.global.sofySolutionContext) .Values.global.imageRegistry) .Values.postgresql.registry) }}/{{ regexReplaceAll .Values.imageRepoRegex .Values.postgresql.image .Values.imageRepoRepl }}'
+        imagePullPolicy: IfNotPresent
+        env:
+{{- template "testhub.postgresql.env" . }}
+        command:
+          - /bin/bash
+          - -c
+          - -e
+          - |
+              OLD_PGDATA="{{ include "testhub.postgresql.mount.path" . }}/data.old"
+              restore_old_data () {
+                echo "** Reverting to old PostgreSQL data **"
+                if [[ -f "${OLD_PGDATA}/global/pg_control.old" ]]; then
+                  # Remove old suffix since something went wrong on previous run
+                  mv ${OLD_PGDATA}/global/pg_control.old ${OLD_PGDATA}/global/pg_control
+                fi
+                rm -rf ${PGDATA}/*
+                mv ${OLD_PGDATA}/* ${PGDATA}/
+                rm -rf ${OLD_PGDATA}
+              }
+
+              if [[ -d ${OLD_PGDATA} ]]; then
+                # Recover old data since something went wrong on previous run
+                restore_old_data
+              fi
+
+              if [[ ! -f "${PGDATA}/PG_VERSION" ]]; then
+                echo "** No existing PostgreSQL data found. Skipping migration. **"
+                exit 0
+              fi
+
+              OLD_POSTGRES_VERSION=$(cat ${PGDATA}/PG_VERSION)
+              NEW_POSTGRES_VERSION=$(postgres -V | sed -n 's/^postgres (PostgreSQL) \([0-9]\+\).*/\1/p')
+              if [[ "${OLD_POSTGRES_VERSION}" -lt "${NEW_POSTGRES_VERSION}" ]]; then
+                echo "** Upgrading from ${OLD_POSTGRES_VERSION} to ${NEW_POSTGRES_VERSION} **"
+
+                export NSS_WRAPPER_PASSWD=/tmp/passwd
+                export NSS_WRAPPER_GROUP=/tmp/group
+                export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libnss_wrapper.so
+                echo "postgres:x:$(id -u):$(id -g):PostgreSQL:$PGDATA:/bin/false" >"$NSS_WRAPPER_PASSWD"
+                echo "postgres:x:$(id -g):" >"$NSS_WRAPPER_GROUP"
+
+                mkdir ${OLD_PGDATA}
+                mv -f ${PGDATA}/* ${OLD_PGDATA}
+                chmod 700 ${PGDATA}
+                cd /tmp
+
+                echo "** Starting PostgreSQL initdb **"
+                pg_ctl initdb -U ${POSTGRES_USER} -o "--no-data-checksums"
+                echo "** PostgreSQL initdb finished! **"
+
+                echo "** Starting PostgreSQL upgrade **"
+                if pg_upgrade --link --username=${POSTGRES_USER} --old-datadir=${OLD_PGDATA} --new-datadir=${PGDATA} --old-bindir={{ include "testhub.postgresql.mount.path" . }}/${OLD_POSTGRES_VERSION}/bin --new-bindir=/usr/lib/postgresql/${NEW_POSTGRES_VERSION}/bin ; then
+                  echo "Running delete_old_cluster.sh"
+                  ./delete_old_cluster.sh
+                  # Delete config files used for upgrade to allow generation on main container
+                  rm -f ${PGDATA}/pg_hba.conf
+                  rm -f ${PGDATA}/postgresql.conf
+                  # Clear old data and copied binaries
+                  echo "Deleting old PostgreSQL data and binaries"
+                  rm -rf ${OLD_PGDATA}
+                  echo "** Migration complete **"
+                else
+                  echo "** pg_upgrade log content **"
+                  cat ${PGDATA}/pg_upgrade_output.d/*/log/*
+                  mkdir ${PGDATA}/pg_upgrade_logs
+                  cp -r ${PGDATA}/pg_upgrade_output.d/*/log/* ${PGDATA}/pg_upgrade_logs
+                  restore_old_data
+                  echo "** Migration failed! **"
+                  exit 1
+                fi
+              fi
+        volumeMounts:
+{{- template "testhub.postgresql.volumeMounts" . }}
+{{- if .Values.postgresql.resources }}
+        resources: {{- toYaml .Values.postgresql.resources | nindent 10 }}
+{{- end }}
+{{- template "testhub.container.security-context" (mergeOverwrite .Values.containerSecurityContext (dict "readOnlyRootFilesystem" false) ) }}
+{{- end }}
+      containers:
+      - name: main
+        image: '{{ (default (default (ternary (regexReplaceAll .Values.sofy.imageRegistryRegex .Values.global.hclImageRegistry .Values.sofy.imageRegistryRepl) .Values.imageRegistry .Values.global.sofySolutionContext) .Values.global.imageRegistry) .Values.postgresql.registry) }}/{{ regexReplaceAll .Values.imageRepoRegex .Values.postgresql.image .Values.imageRepoRepl }}'
+        imagePullPolicy: IfNotPresent
+        env:
+{{- template "testhub.postgresql.env" . }}
+        args:
+          - --config-file={{ include "testhub.postgresql.config.path" . }}/postgresql.conf
+          - --hba_file={{ include "testhub.postgresql.config.path" . }}/pg_hba.conf
+        ports:
+        - name: tcp-postgresql
+          containerPort: {{ .Values.postgresql.port }}
+        livenessProbe:
+          exec:
+            command:
+            - /bin/sh
+            - -c
+            - exec pg_isready -U postgres -h 127.0.0.1 -p {{ .Values.postgresql.port }}
+          failureThreshold: 6
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+        readinessProbe:
+          exec:
+            command:
+            - /bin/sh
+            - -c
+            - -e
+            - |
+              exec pg_isready -U postgres -h 127.0.0.1 -p {{ .Values.postgresql.port }}
+          failureThreshold: 6
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 5
+{{- if .Values.postgresql.resources }}
+        resources: {{- toYaml .Values.postgresql.resources | nindent 10 }}
+{{- end }}
+{{- template "testhub.container.security-context" (mergeOverwrite .Values.containerSecurityContext (dict "readOnlyRootFilesystem" false) ) }}
+        volumeMounts:
+{{- template "testhub.postgresql.volumeMounts" . }}
+      hostIPC: false
+      hostNetwork: false
+      hostPID: false
+{{- if include "testhub.hclImagePullSecret" . }}
+      imagePullSecrets:
+      - name: '{{ include "testhub.hclImagePullSecret" . }}'
+{{- end }}
+{{- template "testhub.pod.security-context" $ }}
+      serviceAccountName: '{{ .Release.Name }}-postgresql'
+      volumes:
+      - configMap:
+          name: '{{ .Release.Name }}-postgresql'
+        name: postgresql-config
+      - emptyDir:
+          medium: Memory
+          sizeLimit: 1Gi
+        name: dshm
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+{{- if .Values.global.persistence.rwoStorageClass }}
+      storageClassName: '{{ .Values.global.persistence.rwoStorageClass }}'
+{{- end }}
+      resources:
+        requests:
+          storage: 26Gi
+{{- end }}

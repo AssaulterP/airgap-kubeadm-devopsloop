@@ -1,0 +1,15 @@
+platform:
+  deploy:
+    enabled: false
+  velocity:
+    enabled: false
+  plan:
+    enabled: false
+  code:
+    enabled: false
+  build:
+    enabled: false
+  harbor:
+    enabled: false
+  appscan:
+    enabled: false

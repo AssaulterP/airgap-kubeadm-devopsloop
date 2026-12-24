@@ -1,0 +1,22 @@
+{{- if and (not ((.Values.global).platform).enabled) .Values.externalKeycloak.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: accelerate-opensearch-node1
+  labels:
+    {{- include "acc.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- $vars := merge (dict) . -}}
+    {{- $_ := set $vars "accService" "accelerate-opensearch-node1" -}}
+    {{- include "acc.selector" $vars | nindent 6 }}
+  ports:
+  - port: 9200
+    name: http
+  - port: 9600
+    name: performance
+  - port: 9300
+    name: transport
+{{- end }}

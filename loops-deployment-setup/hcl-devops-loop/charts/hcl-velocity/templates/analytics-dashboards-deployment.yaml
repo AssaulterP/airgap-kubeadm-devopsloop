@@ -1,0 +1,135 @@
+{{- if and (not ((.Values.global).platform).enabled) .Values.externalKeycloak.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: accelerate-opensearch-dashboards
+  labels:
+    {{- include "acc.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $vars := merge (dict) . -}}
+      {{- $_ := set $vars "accService" "accelerate-opensearch-dashboards" -}}
+      {{- include "acc.selector" $vars | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $vars := merge (dict) . -}}
+        {{- $_ := set $vars "accService" "accelerate-opensearch-dashboards" -}}
+        {{- include "acc.specTemplateLabels" $vars | nindent 8 }}
+      annotations:
+        {{- include "acc.productAnnotations" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccountName }}
+      securityContext:
+        {{- include "acc.opensearchSecurityContext" . | nindent 8 }}
+      imagePullSecrets:
+        {{- include "acc.imagePullSecrets" . | nindent 8 }}
+      affinity:
+        {{- $vars := merge (dict) . -}}
+        {{- $_ := set $vars "accWorkloadClass" "external" -}}
+        {{- include "acc.nodeAffinity" $vars | nindent 8 }}
+      initContainers:
+        - name: wait-for-opensearch
+          image:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accImageRegistry" .Values.imageRegistry.redhat -}}
+            {{- $_ := set $vars "accImageName" "ubi10/ubi-minimal" -}}
+            {{- $_ := set $vars "accImageTag" "latest" -}}
+            {{- include "acc.external.image" $vars | nindent 12 }}
+          command:
+            - sh
+            - '-c'
+            - |
+              echo 'Waiting for OpenSearch cluster & security index...'
+              until curl -sk -u admin:${OPENSEARCH_INITIALADMIN_PASSWORD} \
+                'https://{{ .Values.opensearch.masterService }}:9200/_cluster/health?wait_for_status=yellow&timeout=5s' \
+                | grep -q '"status"'; do
+                echo 'Cluster not ready...'
+                sleep 10
+              done
+
+              until curl -sk -u admin:${OPENSEARCH_INITIALADMIN_PASSWORD} \
+                'https://{{ .Values.opensearch.masterService }}:9200/_plugins/_security/health' \
+                | grep -q '"status"'; do
+                echo 'Security index not ready...'
+                sleep 10
+              done
+
+              echo 'OpenSearch fully ready!'
+          env:
+            - name: OPENSEARCH_INITIALADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: opensearch-user-passwords
+                  key: opensearchAdminPass
+      containers:
+        - name: opensearch-dashboards
+          image:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accImageRegistry" .Values.imageRegistry.accelerateRegistry -}}
+            {{- $_ := set $vars "accImageRegistryPath" .Values.imageRegistry.acceleratePath -}}
+            {{- $_ := set $vars "accImageName" "opensearch-dashboards" -}}
+            {{- $_ := set $vars "accImageTag" "1.0.0.2" -}}
+            {{- include "acc.image" $vars | nindent 12 }}
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: false
+          env:
+            - name: OPENSEARCH_INTERNAL_USER_USERNAME
+              value: {{ .Values.opensearch.opensearchInternalUserName }}
+            - name: OPENSEARCH_INTERNAL_USER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: opensearch-user-passwords
+                  key: opensearchInternalUserPass
+            - name: OPENSEARCH_USERNAME
+              value: {{ .Values.opensearch.opensearchInternalUserName }}
+            - name: OPENSEARCH_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: opensearch-user-passwords
+                  key: opensearchInternalUserPass
+            - name: SERVER_BASEPATH
+              value: /opensearch-dashboards
+            - name: SERVER_REWRITEBASEPATH
+              value: 'true'
+            - name: SERVER_HOST
+              value: 0.0.0.0
+            - name: OPENSEARCH_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: analytics-oidc-secret
+                  key: opensearch-client-secret
+            - name: BRANDING
+              value: HCL
+          ports:
+            - containerPort: 5601
+              name: http
+          volumeMounts:
+            - name: opensearch-dashboards-config
+              mountPath: /usr/share/opensearch-dashboards/config/opensearch_dashboards.yml
+              subPath: opensearch_dashboards.yml
+              readOnly: true
+          resources:
+            {{- include "acc.resources.opensearchpods" . | nindent 12 }}
+          livenessProbe:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "osdLivenessPort" 5601 -}}
+            {{- $_ := set $vars "osdLivenessInitialDelay" 120 -}}
+            {{- include "acc.livenessProbe.opensearchDashboards" $vars | nindent 12 }}
+          readinessProbe:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "osdReadinessPort" 5601 -}}
+            {{- $_ := set $vars "osdReadinessInitialDelay" 120 -}}
+            {{- include "acc.readinessProbe.opensearchDashboards" $vars | nindent 12 }}
+      volumes:
+        - name: opensearch-dashboards-config
+          configMap:
+            name: accelerate-opensearch-dashboards-config
+{{- end }}

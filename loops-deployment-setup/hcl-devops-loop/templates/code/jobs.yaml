@@ -1,0 +1,63 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    app.kubernetes.io/instance: '{{ .Release.Name }}'
+    app.kubernetes.io/managed-by: '{{ .Release.Service }}'
+    app.kubernetes.io/name: code-keycloak-client-init
+    app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+    app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+    helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+  name: '{{ .Release.Name }}-code-keycloak-client-init{{ .Release.Revision }}'
+spec:
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: '{{ .Release.Name }}'
+        app.kubernetes.io/managed-by: '{{ .Release.Service }}'
+        app.kubernetes.io/name: code-keycloak-client-init
+        app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+        app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+        helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      restartPolicy: Never
+      containers:
+        - name: main
+          command:
+          - sh
+          - -ec
+          - |
+            ./wait.sh $KEYCLOAK_URL/realms/$REALM_NAME/
+            ./client-create.sh
+          env:
+{{ include "devops-platform.container.keycloak-init-sh-env" . | nindent 12 }}
+            - name: BASE_URL
+              value: 'https://{{ .Values.global.domain }}{{ .Values.global.platform.path }}'
+            - name: FRONT_CHANNEL_LOGOUT_URL
+              value: 'https://{{ .Values.global.domain }}{{ .Values.global.platform.path }}{{ .Values.platform.oidc.logoutPath }}'
+            - name: CLIENT_ID
+              value: {{ index .Values "hcl-devopscode" "platform" "oidc" "serviceClientId" }}
+            - name: ROLE_MAPPINGS
+              value: {{ index .Values "hcl-devopscode" "platform" "oidc" "clientRoles" }}
+            - name: DIRECT_ACCESS_GRANTS
+              value: 'true'
+            - name: AUTHORIZATION_SERVICES
+              value: 'true'
+            - name: STANDARD_FLOW
+              value: 'false'
+            - name: DEFAULT_SCOPES
+              value: '{{ include "devops-platform.defaultClientScopes" (dict "context" . "format" "json") }}'
+            - name: CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: oauth-client-secret
+                  name: '{{ tpl (index .Values "hcl-devopscode" "platform" "oidc" "serviceClientSecret") . }}'
+{{ include "devops-platform.container.keycloak-init-sh-trailer" . | nindent 10 }}
+      volumes:
+{{- template "devops-platform.volumes.keycloak-init-sh" $ }}
+{{- template "devops-platform.volumes.trust-store" $ }}

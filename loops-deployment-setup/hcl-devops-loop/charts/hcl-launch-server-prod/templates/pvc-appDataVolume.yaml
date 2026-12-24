@@ -1,0 +1,50 @@
+{{ if and .Values.persistence.enabled (not .Values.appDataVolume.existingClaimName) -}}
+{{- include "sch.config.init" (list . "hcl-launch-server.sch.chart.config.values") -}}
+{{- $fullName := include "sch.names.fullName" (list .) -}}
+{{- $fullPvcName := printf "%s-%s" $fullName .Values.appDataVolume.name }}
+{{- $existingPvc := lookup "v1" "PersistentVolumeClaim" .Release.Namespace $fullPvcName }}
+kind: PersistentVolumeClaim
+apiVersion: v1
+metadata:
+  name: {{ $fullPvcName }}
+  annotations:
+    helm.sh/resource-policy: keep
+  labels:
+{{ include "sch.metadata.labels.standard" (list . "") | indent 4 }}
+spec:
+  {{- if .Values.persistence.useDynamicProvisioning }}
+  ## If the PVC already exists, and storageClassName is set, use it.
+  ## If the PVC already exists and storageClassName is not set,
+  ## don't set storageClassName to anything
+  ## Otherwise, use the storageClassName from our values.yaml.
+  ## If our values.yaml doesn't specify, and we are running inside of Loop,
+  ## use the RWO or RWX storageClass, if specified.
+  ##
+  {{- if $existingPvc }}
+  {{- if $existingPvc.spec.storageClassName }}
+  storageClassName: {{ $existingPvc.spec.storageClassName | quote }}
+  {{- end }}
+  {{- else }}
+  {{- if .Values.appDataVolume.storageClassName }}
+  storageClassName: {{ .Values.appDataVolume.storageClassName | quote }}
+  {{- else if and (((.Values.global).platform).enabled) (((.Values.global).persistence).rwoStorageClass) (eq .Values.appDataVolume.accessMode "ReadWriteOnce") }}
+  storageClassName: {{ .Values.global.persistence.rwoStorageClass | quote }}
+  {{- else if and (((.Values.global).platform).enabled) (((.Values.global).persistence).rwxStorageClass) (eq .Values.appDataVolume.accessMode "ReadWriteMany") }}
+  storageClassName: {{ .Values.global.persistence.rwxStorageClass | quote }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+
+  accessModes:
+  {{- if $existingPvc }}
+  {{- with $existingPvc.spec.accessModes }}
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- else }}
+    - {{ .Values.appDataVolume.accessMode }}
+  {{- end }}
+
+  resources:
+    requests:
+      storage: {{ .Values.appDataVolume.size | quote }}
+{{- end }}

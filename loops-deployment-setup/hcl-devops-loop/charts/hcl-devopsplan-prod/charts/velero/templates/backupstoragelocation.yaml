@@ -1,0 +1,36 @@
+{{- if .Values.backupsEnabled }}
+apiVersion: velero.io/v1
+kind: BackupStorageLocation
+metadata:
+  name: {{ .name | default "default" }}
+  namespace: {{ $.Release.Namespace }}
+  {{- with .annotations }}
+  annotations:
+      {{- range $key, $value := . }}
+    {{- $key | nindent 4 }}: {{ $value | quote }}
+    {{- end }}
+  {{- end }}
+  labels:
+    app.kubernetes.io/name: {{ include "velero.name" $ }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    helm.sh/chart: {{ include "velero.chart" $ }}
+spec:
+{{- if .Values.minioEnabled }}
+  provider: aws
+  accessMode: ReadWrite
+  objectStorage:
+    bucket: "velero-backup"
+  config:
+    region: "minio"
+    s3ForcePathStyle: "true"
+    s3Url: "http://{{ .Release.Name }}-minio.{{ .Release.Namespace }}.svc.cluster.local:9000"
+{{- else }}
+  provider: aws
+  objectStorage:
+    bucket: {{ .Values.bucket }}
+  config:
+    region: {{ .Values.region }}
+  default: true
+{{- end }}
+{{- end }}

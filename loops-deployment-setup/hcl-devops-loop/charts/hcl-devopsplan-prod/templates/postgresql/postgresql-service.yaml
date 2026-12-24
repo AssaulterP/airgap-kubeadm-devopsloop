@@ -1,0 +1,41 @@
+{{- if or (eq .Values.postgresql.enabled true) (and (or (eq .Values.ingress.type "mapping") (eq .Values.ingress.type "route")) (eq .Values.control.enabled true) (not .Values.control.postgresql.host)) -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "plan.fullname" . }}-postgresql
+  labels:
+    {{- include "ccm.labels" . | nindent 4 }}
+{{- if and (.Values.postgresql.service.ipAddress) (.Values.postgresql.service.nodeResourceGroup) }}
+  annotations:
+    service.beta.kubernetes.io/azure-load-balancer-ipv4: {{ .Values.postgresql.service.ipAddress }}
+    service.beta.kubernetes.io/azure-load-balancer-resource-group: {{ .Values.postgresql.service.nodeResourceGroup }}
+{{- end }}
+spec:
+{{- if (eq .Values.postgresql.enableExternalAccess true) }}
+ {{- if or (and (.Values.postgresql.service.ipAddress) (.Values.postgresql.service.nodeResourceGroup)) (eq "GKE" .Values.postgresql.service.cloudType) }}
+  type: LoadBalancer
+ {{ else }}
+  type: NodePort
+ {{- end }}
+{{ else }}
+  type: {{ .Values.postgresql.service.type }}
+{{- end }}
+  sessionAffinity: ClientIP
+  ports:
+    - name: tcp-postgresql
+      port: {{ include "postgresql.containerPort" . }}
+{{- if and (eq .Values.postgresql.enableExternalAccess true) (.Values.postgresql.service.exposePort) }}
+      nodePort: {{ .Values.postgresql.service.exposePort }}
+{{ else }}
+    {{- if or (eq "NodePort" .Values.postgresql.service.type ) (eq "LoadBalancer" .Values.postgresql.service.type ) }}
+    {{- if .Values.postgresql.service.exposePort  }}
+      nodePort: {{ .Values.postgresql.service.exposePort }}
+    {{- end }}
+    {{- end }}
+{{- end }}
+      protocol: TCP
+      targetPort: {{ include "postgresql.containerPort" . }}
+  selector:
+    app.kubernetes.io/name: {{ include "plan.fullname" . }}-postgresql
+    app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end -}}

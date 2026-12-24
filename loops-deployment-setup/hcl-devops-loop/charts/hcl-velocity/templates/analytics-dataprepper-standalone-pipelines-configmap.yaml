@@ -1,0 +1,194 @@
+{{- if and (not ((.Values.global).platform).enabled) .Values.externalKeycloak.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: accelerate-standalone-data-prepper-pipelines-config
+  labels:
+    {{- include "acc.labels" . | nindent 4 }}
+data:
+  pipelines.yaml: |
+    build:
+      source:
+        graphql_source:
+          endpoint: 'http://release-events-api:8080/graphql'
+          bearer_token: '${INITIAL_BEARER_TOKEN}'
+          token: ''   # Change to your velocity user access token
+          type: 'metric'
+          batch_size: 100
+          collection_interval: 60
+          query_name: 'build'
+          data_fields: ['builds', 'items']
+          opensearch_dashboards_host: 'http://accelerate-opensearch-dashboards:5601'
+          opensearch_host: 'https://{{.Values.opensearch.masterService}}:9200'
+          opensearch_username: 'admin'
+          opensearch_password: '${OPENSEARCH_PASSWORD}'
+          use_query_template: true
+          metadata_index: '.devops_analytics'
+      sink:
+        - opensearch:
+            hosts: [ 'https://{{.Values.opensearch.masterService}}:9200' ]
+            insecure: true
+            username: 'admin'
+            password: '${OPENSEARCH_PASSWORD}'
+            index: 'analytics_build_data-${/year}'
+            document_id: '${/mongo_id}'
+            flush_timeout: 30
+    deployment:
+      source:
+        graphql_source:
+          endpoint: 'http://release-events-api:8080/graphql'
+          bearer_token: '${INITIAL_BEARER_TOKEN}'
+          token: ''      # Change to your velocity user access token
+          type: 'metric'
+          batch_size: 100
+          collection_interval: 60
+          query_name: 'deployment'
+          data_fields: ['deployments', 'items']
+          opensearch_dashboards_host: 'http://accelerate-opensearch-dashboards:5601'
+          opensearch_host: 'https://{{.Values.opensearch.masterService}}:9200'
+          opensearch_username: 'admin'
+          opensearch_password: '${OPENSEARCH_PASSWORD}'
+          use_query_template: true
+          metadata_index: '.devops_analytics'
+      sink:
+        - opensearch:
+            hosts: [ 'https://{{.Values.opensearch.masterService}}:9200' ]
+            insecure: true
+            username: 'admin'
+            password: '${OPENSEARCH_PASSWORD}'
+            index: 'analytics_deployment_data-${/year}'
+            document_id: '${/mongo_id}'
+            flush_timeout: 30
+    issue:
+      source:
+        graphql_source:
+          endpoint: 'http://release-events-api:8080/graphql'
+          bearer_token: '${INITIAL_BEARER_TOKEN}'
+          token: ''   # Change to your velocity user access token
+          type: 'metric'
+          batch_size: 100
+          collection_interval: 60
+          query_name: 'issue'
+          data_fields: ['issues']
+          opensearch_dashboards_host: 'http://accelerate-opensearch-dashboards:5601'
+          opensearch_host: 'https://{{.Values.opensearch.masterService}}:9200'
+          opensearch_username: 'admin'
+          opensearch_password: '${OPENSEARCH_PASSWORD}'
+          use_query_template: true
+          metadata_index: '.devops_analytics'
+      sink:
+        - opensearch:
+            hosts: [ 'https://{{.Values.opensearch.masterService}}:9200' ]
+            insecure: true
+            username: 'admin'
+            password: '${OPENSEARCH_PASSWORD}'
+            index: 'analytics_issue_data-${/year}'
+            document_id: '${/mongo_id}'
+            flush_timeout: 30
+    metric:
+      source:
+        graphql_source:
+          endpoint: 'http://release-events-api:8080/graphql'
+          bearer_token: '${INITIAL_BEARER_TOKEN}'
+          token: ''    # Change to your velocity user access token
+          type: 'metric'
+          batch_size: 100
+          collection_interval: 60
+          query_name: 'metric'
+          data_fields: ['metrics', 'items']
+          opensearch_dashboards_host: 'http://accelerate-opensearch-dashboards:5601'
+          opensearch_host: 'https://{{.Values.opensearch.masterService}}:9200'
+          opensearch_username: 'admin'
+          opensearch_password: '${OPENSEARCH_PASSWORD}'
+          use_query_template: true
+          metadata_index: '.devops_analytics'
+      sink:
+        - opensearch:
+            hosts: [ 'https://{{.Values.opensearch.masterService}}:9200' ]
+            insecure: true
+            username: 'admin'
+            password: '${OPENSEARCH_PASSWORD}'
+            index: 'analytics_metric_data-${/year}'
+            document_id: '${/mongo_id}'
+            flush_timeout: 30
+    commit:
+      source:
+        graphql_source:
+          endpoint: 'http://release-events-api:8080/graphql'
+          bearer_token: '${INITIAL_BEARER_TOKEN}'
+          token: ''      # Change to your velocity user access token
+          type: 'metric'
+          batch_size: 100
+          collection_interval: 60
+          query_name: 'commit'
+          data_fields: ['commits']
+          opensearch_dashboards_host: 'http://accelerate-opensearch-dashboards:5601'
+          opensearch_host: 'https://{{.Values.opensearch.masterService}}:9200'
+          opensearch_username: 'admin'
+          opensearch_password: '${OPENSEARCH_PASSWORD}'
+          use_query_template: true
+          metadata_index: '.devops_analytics'
+      sink:
+        - opensearch:
+            hosts: [ 'https://{{.Values.opensearch.masterService}}:9200' ]
+            insecure: true
+            username: 'admin'
+            password: '${OPENSEARCH_PASSWORD}'
+            index: 'analytics_commit_data-${/year}'
+            document_id: '${/mongo_id}'
+            flush_timeout: 30
+    pr:
+      source:
+        graphql_source:
+          endpoint: 'http://release-events-api:8080/graphql'
+          bearer_token: '${INITIAL_BEARER_TOKEN}'
+          token: ''      # Change to your velocity user access token
+          type: 'metric'
+          batch_size: 100
+          collection_interval: 60
+          query_name: 'pullrequest'
+          data_fields: ['pullRequests']
+          opensearch_dashboards_host: 'http://accelerate-opensearch-dashboards:5601'
+          opensearch_host: 'https://{{.Values.opensearch.masterService}}:9200'
+          opensearch_username: 'admin'
+          opensearch_password: '${OPENSEARCH_PASSWORD}'
+          use_query_template: true
+          metadata_index: '.devops_analytics'
+      sink:
+        - opensearch:
+            hosts: [ 'https://{{.Values.opensearch.masterService}}:9200' ]
+            insecure: true
+            username: 'admin'
+            password: '${OPENSEARCH_PASSWORD}'
+            index: 'analytics_pullrequest_data-${/year}'
+            document_id: '${/mongo_id}'
+            flush_timeout: 30
+    vsmMetric:
+      source:
+        graphql_source:
+          endpoint: 'http://release-events-api:8080/graphql'
+          bearer_token: '${INITIAL_BEARER_TOKEN}'
+          token: ''      # Change to your velocity user access token
+          type: 'metric'
+          batch_size: 100
+          collection_interval: 60
+          query_name: 'vsm_metrics'
+          data_fields: ['vsmMetrics']
+          opensearch_dashboards_host: 'http://accelerate-opensearch-dashboards:5601'
+          opensearch_host: 'https://{{.Values.opensearch.masterService}}:9200'
+          opensearch_username: 'admin'
+          opensearch_password: '${OPENSEARCH_PASSWORD}'
+          use_query_template: true
+          metadata_index: '.devops_analytics'
+      sink:
+        - opensearch:
+            hosts: [ 'https://{{.Values.opensearch.masterService}}:9200' ]
+            insecure: true
+            username: 'admin'
+            password: '${OPENSEARCH_PASSWORD}'
+            index: 'analytics_vsm_metrics_data-${/year}'
+            document_id: '${/mongo_id}'
+            flush_timeout: 30
+  data-prepper-config.yaml: |
+    ssl: false
+{{- end }}

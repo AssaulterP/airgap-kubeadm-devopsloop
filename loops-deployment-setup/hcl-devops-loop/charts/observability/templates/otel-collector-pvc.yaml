@@ -1,0 +1,41 @@
+{{- $bbEnabled := eq (include "observability.blackboxEnabled" .) "true" -}}
+{{- $bbPersist := eq (include "observability.blackboxPersistenceEnabled" .) "true" -}}
+{{- if and $bbEnabled $bbPersist -}}
+{{- $pvcName := printf "%s-otel-blackbox-archive" .Release.Name | trunc 63 | trimSuffix "-" -}}
+{{- $existingPvc := lookup "v1" "PersistentVolumeClaim" .Release.Namespace $pvcName }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $pvcName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+    app.kubernetes.io/component: otel-blackbox-archive
+spec:
+  {{- if $existingPvc }}
+  {{- if $existingPvc.spec.storageClassName }}
+  storageClassName: {{ $existingPvc.spec.storageClassName | quote }}
+  {{- end }}
+  {{- else }}
+  {{- if .Values.blackbox.persistence.storageClassName }}
+  storageClassName: {{ .Values.blackbox.persistence.storageClassName | quote }}
+  {{- else if ((.Values.global).persistence).rwoStorageClass }}
+  storageClassName: {{ .Values.global.persistence.rwoStorageClass | quote }}
+  {{- end }}
+  {{- end }}
+  accessModes:
+  {{- if $existingPvc }}
+  {{- with $existingPvc.spec.accessModes }}
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- else }}
+    - {{ .Values.blackbox.persistence.accessMode | default "ReadWriteOnce" }}
+  {{- end }}
+  resources:
+    requests:
+      {{- if and $existingPvc $existingPvc.spec.resources $existingPvc.spec.resources.requests }}
+      storage: {{ index $existingPvc.spec.resources.requests "storage" | default (.Values.blackbox.persistence.size | default "5Gi") | quote }}
+      {{- else }}
+      storage: {{ .Values.blackbox.persistence.size | default "5Gi" | quote }}
+      {{- end }}
+{{- end }}

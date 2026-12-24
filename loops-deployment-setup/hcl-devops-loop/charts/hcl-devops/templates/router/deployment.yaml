@@ -1,0 +1,244 @@
+{{- if include "testhub.router.enabled" . }}
+    {{- $addons := dict
+        "postmanext"   (dict "enabled" .Values.extensions.postman.enabled)
+        "scriptext"    (dict "enabled" .Values.extensions.script.enabled)
+        "jmeterext"    (dict "enabled" .Values.extensions.jmeter.enabled)
+        "junitext"     (dict "enabled" .Values.extensions.junit.enabled)
+        "codesweepext" (dict "enabled" .Values.extensions.codesweep.enabled)
+        "seleniumext"  (dict "enabled" .Values.extensions.junit.enabled)
+    -}}
+    {{- $extensions := dict "addons" $addons -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/instance: '{{ .Release.Name }}'
+    app.kubernetes.io/managed-by: '{{ .Release.Service }}'
+    app.kubernetes.io/name: router
+    app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+    app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+    helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+  name: '{{ .Release.Name }}-router'
+spec:
+{{- if gt (int .Values.router.replicaCount) 1 }}
+  replicas: {{ .Values.router.replicaCount }}
+{{- end }}
+  revisionHistoryLimit: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: '{{ .Release.Name }}'
+      app.kubernetes.io/name: router
+      app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      annotations:
+        productVersion: "11.0.9"
+      labels:
+        app.kubernetes.io/instance: '{{ .Release.Name }}'
+        app.kubernetes.io/name: router
+        app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/arch
+                operator: In
+                values:
+                - amd64
+{{- if .Values.priorityClassName }}
+      priorityClassName: '{{ .Values.priorityClassName }}'
+{{- end }}
+      containers:
+      - env:
+{{- if .Values.global.sofySolutionContext }}
+        - name: SOLUTION_DOMAIN
+          valueFrom:
+            configMapKeyRef:
+              key: HOST
+              name: '{{ .Release.Name }}-domain'
+        - name: INGRESS_DOMAIN
+          value: '{{ .Values.sofy.serviceName }}.$(SOLUTION_DOMAIN)'
+{{- else }}
+        - name: INGRESS_DOMAIN
+          value: '{{ .Values.global.domain }}'
+{{- end }}
+        - name: KEYCLOAK_AUTH_SERVER_URL
+          value: https://$(INGRESS_DOMAIN){{ .Values.keycloak.path }}
+        - name: KEYCLOAK_REALM
+          value: '{{ .Values.keycloak.realm }}'
+        - name: KEYCLOAK_CREDENTIAL_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: oauth-client-secret
+              name: '{{ .Release.Name }}-core'
+        - name: KEYCLOAK_URLSCONFIG_ENABLED
+          value: 'true'
+        - name: KEYCLOAK_URLSCONFIG_PUBLICURL
+          value: https://$(INGRESS_DOMAIN)
+{{- if gt (int .Values.router.replicaCount) 1 }}
+        - name: ROUTER_SCALING_ENABLED
+          value: 'true'
+{{- end }}
+        - name: OAUTH_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: oauth-client-secret
+              name: '{{ .Release.Name }}-core'
+        - name: SPRING_APPLICATION_JSON
+          value: >
+            {
+              "server": {
+                "forward-headers-strategy": "NATIVE"
+              },
+              "spring": {
+                "webflux": {
+                  "base-path": "{{ .Values.ingress.path }}"
+                },
+                "cloud": {
+                  "loadbalancer": {
+                    "health-check": {
+                      "path": {
+                        "keycloak": "{{ .Values.keycloak.path }}/realms/{{ .Values.keycloak.realm }}"
+                      }
+                    }
+                  }
+                },
+                "security": {
+                  "oauth2": {
+                    "resourceserver": {
+                      "jwt": {
+                        "issuer-uri": "https://$(INGRESS_DOMAIN){{ .Values.keycloak.path }}/realms/{{ .Values.keycloak.realm }}"
+                      }
+                    },
+                    "client": {
+                      "registration": {
+                        "keycloak": {
+                          "client-id": "testserver",
+                          "client-secret": "$(OAUTH_CLIENT_SECRET)",
+                          "authorization-grant-type": "authorization_code",
+                          "redirectUri": "{baseUrl}/sso/oauth2/code/{registrationId}"
+                        }
+                      },
+                      "provider": {
+                        "keycloak": {
+                          "issuer-uri": "https://$(INGRESS_DOMAIN){{ .Values.keycloak.path }}/realms/{{ .Values.keycloak.realm }}",
+                          "user-name-attribute": "sub"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "gateway": {
+                "content-security-policy-external-list": "{{ .Values.router.contentSecurityPolicyExternalList }}",
+                "cors": {
+{{- if .Values.router.allowedOrigin }}
+                  "allowed-origin-patterns": "https://$(INGRESS_DOMAIN),{{ .Values.router.allowedOrigin }}",
+{{- else }}
+                  "allowed-origin-patterns": "",
+{{- end }}
+                  "allowed-methods": "*",
+                  "allowed-headers": "*",
+                  "exposed-headers": "Authorization,Link,X-Total-Count",
+                  "allow-credentials": "true",
+                  "max-age": "1800"
+                }
+              },
+              "extensions": {{ $extensions | toJson }},
+              "ingress": {
+                "proxy": {
+                  "count": {{ .Values.ingress.proxy.count | default 1 }}
+{{- if .Values.ingress.proxy.addresses }},
+                  "addresses": "{{ .Values.ingress.proxy.addresses }}"
+{{- end }}
+                }
+              }
+            }
+        - name: RATE_LIMITER_CAPACITY
+          value: "{{ mul .Values.router.rateLimiter.baseCapacity .Values.router.rateLimiter.multiplier }}"
+        - name: RATE_LIMITER_REFILL_TOKENS
+          value: "{{ mul .Values.router.rateLimiter.baseRefillTokens .Values.router.rateLimiter.multiplier }}"
+        - name: RATE_LIMITER_REFILL_PERIOD
+          value: "{{ .Values.router.rateLimiter.baseRefillPeriod }}"
+        - name: RATE_LIMITER_REQUESTED_TOKENS
+          value: "{{ .Values.router.rateLimiter.baseRequestedTokens }}"
+        - name: SPRING_PROFILES_ACTIVE
+          value: prod,automation,swagger
+{{- range $key, $value := .Values.router.extraEnv }}
+        - name: {{ $key }}
+          value: {{ tpl $value $ | quote }}
+{{- end }}
+        image: '{{ (default (default (ternary (regexReplaceAll .Values.sofy.imageRegistryRegex .Values.global.hclImageRegistry .Values.sofy.imageRegistryRepl) .Values.imageRegistry .Values.global.sofySolutionContext) .Values.global.imageRegistry) .Values.router.registry) }}/{{ regexReplaceAll .Values.imageRepoRegex .Values.router.image .Values.imageRepoRepl }}'
+        imagePullPolicy: IfNotPresent
+        startupProbe:
+          failureThreshold: 20
+          httpGet:
+            path: '{{ .Values.ingress.path }}/management/health'
+            port: http
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: '{{ .Values.ingress.path }}/management/health'
+            port: http
+        readinessProbe:
+          httpGet:
+            path: '{{ .Values.ingress.path }}/management/health'
+            port: http
+        name: main
+        ports:
+        - containerPort: 8080
+          name: http
+          protocol: TCP
+{{- if .Values.router.resources }}
+        resources: {{- toYaml .Values.router.resources | nindent 10 }}
+{{- end }}
+{{- template "testhub.container.security-context" .Values.containerSecurityContext }}
+        volumeMounts:
+{{- if gt (int .Values.router.replicaCount) 1 }}
+{{- template "testhub.volumeMounts.kube-api-access" }}
+{{- end }}
+{{- template "testhub.volumeMounts.trust-store" $ }}
+{{- range .Values.router.extraMounts }}
+        - name: {{ .name }}
+          mountPath: {{ .mountPath }}
+{{- if .subPath }}
+          subPath: {{ .subPath }}
+{{- end }}
+{{- end }}
+{{- if include "testhub.hclImagePullSecret" . }}
+      imagePullSecrets:
+      - name: '{{ include "testhub.hclImagePullSecret" . }}'
+{{- end }}
+      initContainers:
+      - name: keycloak
+        command:
+        - sh
+        - -ec
+        - |
+          ./wait.sh $KEYCLOAK_URL/realms/$REALM_NAME/
+          ./admin-run.sh ./client-delete.sh
+        env:
+{{- template "testhub.container.keycloak-init-sh-env" $ }}
+        - name: CLIENT_ID
+          value: internal
+{{- template "testhub.container.keycloak-init-sh-trailer" $ }}
+{{- template "testhub.initContainers.core-isready" $ }}
+      hostIPC: false
+      hostNetwork: false
+      hostPID: false
+{{- template "testhub.pod.security-context" $ }}
+      serviceAccountName: '{{ .Release.Name }}-router'
+      volumes:
+{{- if gt (int .Values.router.replicaCount) 1 }}
+{{- template "testhub.volumes.kube-api-access" }}
+{{- end }}
+{{- template "testhub.volumes.trust-store" $ }}
+{{- template "testhub.volumes.keycloak-init-sh" $ }}
+{{- range .Values.router.extraMounts }}
+      - {{ omit . "mountPath" "subPath" | toYaml | nindent 8 }}
+{{- end }}
+{{- end }}

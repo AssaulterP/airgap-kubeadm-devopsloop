@@ -1,0 +1,89 @@
+{{- if eq (include "gitea.persistence.nfsv3.migrationRequired" .) "true" -}}
+{{/*
+Licensed Materials - Property of HCL
+(C) Copyright HCL Technologies Ltd. 2026.  All Rights Reserved.
+Note to U.S. Government Users Restricted Rights:
+Use, duplication or disclosure restricted by GSA ADP Schedule Contract
+*/}}
+{{- $migrationMarker := default ".control-nfsv3-migration-complete" .Values.persistence.nfsV3.migration.markerFile -}}
+{{- $subPath := trimPrefix "/" (default "" .Values.persistence.subPath) -}}
+{{- $jobNameSeed := printf "%s|%s|%s|%s|%s|%s" (include "gitea.image" .) (include "gitea.persistence.legacyClaimName" .) (include "gitea.persistence.claimName" .) $subPath $migrationMarker "rsync-required-v1" -}}
+{{- $migrationSecurityContext := deepCopy .Values.persistence.nfsV3.migration.securityContext -}}
+{{- $migrationResources := default dict .Values.persistence.nfsV3.migration.resources -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "gitea.fullname" . }}-nfsv3-migration-{{ $jobNameSeed | sha256sum | trunc 8 }}
+  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  labels:
+    {{- include "gitea.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        {{- include "gitea.labels" . | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      {{- include "gitea.images.pullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "gitea.toYaml" .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrate-data
+          image: "{{ include "gitea.image" . }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/bin/bash", "-ec"]
+          env:
+            - name: TMPDIR
+              value: /tmp
+            - name: GITEA_TEMP
+              value: /tmp/gitea
+          args:
+            - |
+              source_dir="/source{{ if $subPath }}/{{ $subPath }}{{ end }}"
+              target_dir="/target{{ if $subPath }}/{{ $subPath }}{{ end }}"
+              marker_file="${target_dir}/{{ $migrationMarker }}"
+
+              mkdir -p /tmp /tmp/gitea /var/tmp
+              mkdir -p "${target_dir}"
+
+              if [ -f "${marker_file}" ]; then
+                echo "NFSv3 migration already completed."
+                exit 0
+              fi
+
+              if [ ! -d "${source_dir}" ]; then
+                echo "Legacy PVC path ${source_dir} does not exist. Marking migration complete."
+                touch "${marker_file}"
+                exit 0
+              fi
+
+              if ! command -v rsync >/dev/null 2>&1; then
+                echo "rsync is not present in the configured Gitea image: {{ include "gitea.image" . }}"
+                exit 1
+              fi
+
+              rsync -a --numeric-ids --partial "${source_dir}/" "${target_dir}/"
+
+              touch "${marker_file}"
+          volumeMounts:
+            - name: source-data
+              mountPath: /source
+            - name: target-data
+              mountPath: /target
+            - name: temp
+              mountPath: /tmp
+          securityContext:
+            {{- include "gitea.toYaml" $migrationSecurityContext | nindent 12 }}
+          resources:
+            {{- toYaml $migrationResources | nindent 12 }}
+      volumes:
+        - name: source-data
+          persistentVolumeClaim:
+            claimName: '{{ include "gitea.persistence.legacyClaimName" . }}'
+        - name: target-data
+          persistentVolumeClaim:
+            claimName: '{{ include "gitea.persistence.claimName" . }}'
+        - name: temp
+          emptyDir: {}
+{{- end -}}

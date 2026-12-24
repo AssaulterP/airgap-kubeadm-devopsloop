@@ -1,0 +1,67 @@
+{{- if (.Capabilities.APIVersions.Has "route.openshift.io/v1") }}
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: {{ .Release.Name }}-build-mcp-server-route
+  labels:
+{{ include "hcl-devops-build.labels" . | indent 4 }}
+spec:
+  host: {{ .Values.global.domain | quote }}
+  path: {{ index .Values "mcp-server" "ingress" "path" }}
+  subdomain: ''
+  to:
+    kind: Service
+    name: {{ index .Values "mcp-server" "service" "name" }}
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    {{- if .Values.global.hclCertSecretName }}
+    {{- $tlsKey := index (lookup "v1" "Secret" .Release.Namespace .Values.global.hclCertSecretName).data "tls.key" -}}
+    {{- $tlsCrt := index (lookup "v1" "Secret" .Release.Namespace .Values.global.hclCertSecretName).data "tls.crt" -}}
+    {{- $caCert := index (lookup "v1" "Secret" .Release.Namespace .Values.global.hclCertSecretName).data "ca.crt" -}}
+    {{- if $tlsKey }}
+    key: {{ $tlsKey | b64dec | quote }}
+    certificate: {{ $tlsCrt | b64dec | quote }}
+    {{- if $caCert }}
+    caCertificate: {{ $caCert | b64dec | quote }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: {{ .Release.Name }}-build-mcp-server-oauth-route
+  labels:
+{{ include "hcl-devops-build.labels" . | indent 4 }}
+spec:
+  host: {{ .Values.global.domain | quote }}
+  path: /.well-known/oauth-protected-resource{{ index .Values "mcp-server" "ingress" "path" }}
+  subdomain: ''
+  to:
+    kind: Service
+    name: {{ index .Values "mcp-server" "service" "name" }}
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    {{- if .Values.global.hclCertSecretName }}
+    {{- $tlsKey := index (lookup "v1" "Secret" .Release.Namespace .Values.global.hclCertSecretName).data "tls.key" -}}
+    {{- $tlsCrt := index (lookup "v1" "Secret" .Release.Namespace .Values.global.hclCertSecretName).data "tls.crt" -}}
+    {{- $caCert := index (lookup "v1" "Secret" .Release.Namespace .Values.global.hclCertSecretName).data "ca.crt" -}}
+    {{- if $tlsKey }}
+    key: {{ $tlsKey | b64dec | quote }}
+    certificate: {{ $tlsCrt | b64dec | quote }}
+    {{- if $caCert }}
+    caCertificate: {{ $caCert | b64dec | quote }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None
+{{- end }}

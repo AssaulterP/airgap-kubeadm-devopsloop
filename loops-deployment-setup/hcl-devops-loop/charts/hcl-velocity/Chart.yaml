@@ -1,0 +1,13 @@
+apiVersion: v2
+appVersion: 5.2.6
+description: DevOps Velocity
+keywords:
+- Commercial
+- DevOps
+- amd64
+- RHOCP
+kubeVersion: '>=1.21.0-0'
+maintainers:
+- name: HCL
+name: hcl-velocity
+version: 5.2.6

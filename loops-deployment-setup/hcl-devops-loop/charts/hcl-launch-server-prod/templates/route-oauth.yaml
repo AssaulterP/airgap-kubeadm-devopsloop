@@ -1,0 +1,40 @@
+{{- if (.Capabilities.APIVersions.Has "route.openshift.io/v1") }}
+{{- if (((.Values.global).platform).enabled) }}
+{{- include "sch.config.init" (list . "hcl-launch-server.sch.chart.config.values") -}}
+{{- $fullName := include "sch.names.fullName" (list .) -}}
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: {{ $fullName }}-oauth
+  labels:
+{{ include "sch.metadata.labels.standard" (list . "route") | indent 4 }}
+  annotations:
+    haproxy.router.openshift.io/timeout: 120s
+    haproxy.router.openshift.io/rewrite-target: {{ .Values.ingress.path }}/.well-known/oauth-protected-resource/mcp
+spec:
+  host: {{ .Values.global.domain | quote }}
+  path: /.well-known/oauth-protected-resource/deploy/mcp
+  subdomain: ''
+  to:
+    kind: Service
+    name: {{ $fullName | quote }}
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    {{- if .Values.global.hclCertSecretName }}
+    {{- $tlsKey := index (lookup "v1" "Secret" .Release.Namespace .Values.global.hclCertSecretName).data "tls.key" -}}
+    {{- $tlsCrt := index (lookup "v1" "Secret" .Release.Namespace .Values.global.hclCertSecretName).data "tls.crt" -}}
+    {{- $caCert := index (lookup "v1" "Secret" .Release.Namespace .Values.global.hclCertSecretName).data "ca.crt" -}}
+    {{- if $tlsKey }}
+    key: {{ $tlsKey | b64dec | quote }}
+    certificate: {{ $tlsCrt | b64dec | quote }}
+    {{- if $caCert }}
+    caCertificate: {{ $caCert | b64dec | quote }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    insecureEdgeTerminationPolicy: Redirect
+{{- end }}
+{{- end }}

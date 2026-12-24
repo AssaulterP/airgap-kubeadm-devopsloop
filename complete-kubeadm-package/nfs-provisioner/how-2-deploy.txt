@@ -1,0 +1,13 @@
+# 1. Import image into containerd
+
+sudo ctr -n k8s.io image import nfs-provisioner-v4.0.2.tar
+
+
+# 2. Deploy via Helm chart tarball (replace server & path values)
+
+helm install nfs-provisioner ./nfs-subdir-external-provisioner-*.tgz \
+  --set nfs.server=<YOUR_NFS_SERVER_IP> \
+  --set nfs.path=<YOUR_NFS_EXPORT_PATH> \
+  --set storageClass.defaultClass=true \
+  --namespace nfs-provisioner \
+  --create-namespace

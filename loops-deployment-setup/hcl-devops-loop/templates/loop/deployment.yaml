@@ -1,0 +1,335 @@
+{{- include "devops-platform.checkRequiredValues" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "loop" "context" .) }}
+  labels:
+      {{- include "devops-platform.labels" (dict "componentName" "loop" "context" .) | nindent 6 }}
+spec:
+  replicas: {{ .Values.loop.replicaCount | default 1 }}
+  selector:
+    matchLabels:
+      {{- include "devops-platform.selectorLabels" (dict "componentName" "loop" "context" .) | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/keycloak-scripts: {{ include (print $.Template.BasePath "/keycloak-init/configmap-keycloak-init-sh.yaml") . | sha256sum }}
+      {{- with (mergeOverwrite (deepCopy .Values.platform.deploymentAnnotations) .Values.loop.deploymentAnnotations) }}
+        {{- range $key, $value := . }}
+        {{ $key }}: {{ $value | quote }}
+        {{- end }}
+      {{- end }}
+      labels:
+        {{- include "devops-platform.labels" (dict "componentName" "loop" "context" .) | nindent 8 }}
+        {{- with (mergeOverwrite (deepCopy .Values.platform.podLabels) .Values.loop.podLabels) }}
+          {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "devops-platform.serviceAccountName" (dict "componentName" "loop" "context" .) }} 
+      {{- with (mergeOverwrite (deepCopy .Values.platform.podAnnotations) .Values.loop.podAnnotations) }}
+      annotations:
+        {{- range $key, $value := . }}
+        {{ $key }}: {{ $value | quote }}
+        {{- end }}
+      {{- end }}
+      securityContext:
+        {{- with .Values.loop.podSecurityContext | default .Values.platform.podSecurityContext }}
+          {{- toYaml . | nindent 8 }}
+        {{- end }}
+      initContainers:
+{{- $image := include "devops-platform.image" (dict "componentName" "loop" "context" .) -}}
+{{- template "devops-platform.initContainers.trust-store" (merge (dict "image" $image) . ) -}}
+{{- template "devops-platform.initContainers.pg-isready" (merge (dict "dbName" "loop") .) }}
+{{- template "devops-platform.initContainers.liquibase-update" (merge (dict "svc" "loop" "dbName" "loop" "image" (include "devops-platform.image" (dict "componentName" "loop" "context" .))) .) }}
+{{ include "devops-platform.initContainers.keycloak-add-realm-roles-groups" . | nindent 6 }}
+{{ include "devops-platform.initContainer.keycloak-appscan-client" . | nindent 6 }}
+      - name: keycloak-loop-client-create
+        command:
+        - sh
+        - -ec
+        - |
+          ./wait.sh $KEYCLOAK_URL/realms/$REALM_NAME/
+          ./client-create.sh
+        env:
+{{ include "devops-platform.container.keycloak-init-sh-env" . | nindent 10 }}
+          - name: BASE_URL
+            value: 'https://{{ .Values.global.domain }}{{ .Values.global.platform.path }}'
+          - name: FRONT_CHANNEL_LOGOUT_URL
+            value: 'https://{{ .Values.global.domain }}{{ .Values.global.platform.path }}{{ .Values.platform.oidc.logoutPath }}'
+          - name: CLIENT_ID
+            value: {{ index .Values "loop" "platform" "oidc" "clientId" }}
+          - name: ROLE_MAPPINGS
+            value: {{ index .Values "loop" "platform" "oidc" "clientRoles" }}
+          - name: DIRECT_ACCESS_GRANTS
+            value: 'true'
+          - name: AUTHORIZATION_SERVICES
+            value: 'true'
+          - name: STANDARD_FLOW
+            value: 'false'
+          - name: STANDARD_TOKEN_EXCHANGE
+            value: 'true'
+          - name: CLIENT_SECRET
+            valueFrom:
+              secretKeyRef:
+                key: oauth-client-secret
+                name: '{{ tpl (index .Values "loop" "platform" "oidc" "clientSecret") . }}'
+{{ include "devops-platform.container.keycloak-init-sh-trailer" . | nindent 8 }}
+{{- if .Values.global.privateCaBundleSecretName }}
+{{ include "devops-platform.initContainers.update-ca-trust" (merge (dict "image" $image) . ) | nindent 6 }}
+{{- end }}
+{{- "\n" }}{{- "containers:" | nindent 6 }}
+        - name: {{ .Values.loop.name }}
+          {{- with .Values.loop.securityContext | default .Values.platform.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          image: {{ include "devops-platform.image" (dict "componentName" "loop" "context" .) }}
+          imagePullPolicy: {{ .Values.loop.imagePullPolicy | default .Values.platform.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.loop.service.port | default 8080}}
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: {{ include "devops-platform.componentFullname" (dict "componentName" "genie-repo-name" "context" .) }}
+          env:
+{{- template "devops-platform.container.product-env" . }}
+            - name: CLIENT_ID
+              value: {{ index .Values "loop" "platform" "oidc" "clientId" }}
+            - name: CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: oauth-client-secret
+                  name: '{{ tpl (index .Values "loop" "platform" "oidc" "clientSecret") . }}'
+            - name: INGRESS_DOMAIN
+              value: '{{ .Values.global.domain }}'
+            - name: TOKEN_EXCHANGE_CLIENT_ID
+              value: {{ index .Values "loop" "platform" "api" "clientId" }}
+            - name : TOKEN_EXCHANGE_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: oauth-client-secret
+                  name: '{{ tpl (index .Values "loop" "platform" "api" "clientSecret") . }}'
+            - name: AUTOMATION_BRAND
+              value: {{ .Values.global.platform.brand }}
+            - name: BASE_NAME
+              value: {{ .Values.global.platform.path | quote }}
+            - name: BASE_URL_TEST
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devops" "ingress" "path" }}' 
+            - name: BASE_URL_PLAN
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devopsplan-prod" "ingress" "path" }}'
+            - name: BASE_URL_CONTROL
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devopsplan-prod" "control" "ingress" "path" }}'               
+            - name: BASE_URL_MEASURE
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-velocity" "ingress" "path" }}/valuestreams'  
+            - name: BASE_URL_RELEASE
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-velocity" "ingress" "path" }}/releases'    
+            - name: BASE_URL_DEPLOY
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-launch-server-prod" "ingress" "path" }}' 
+            - name: BASE_URL_BUILD
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devops-build" "ingress" "path" }}' 
+            - name: BASE_URL_CODE
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devopscode" "ingress" "path" }}' 
+            - name: BASE_URL_KEYCLOAK
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devopsplan-prod" "keycloak" "authServerPath" }}'
+            - name: REALM_NAME
+              value: {{ index .Values "hcl-devops" "keycloak" "realm" }}   
+            - name: SPRING_PROFILES_ACTIVE
+              value: {{ .Values.loop.profile | default "prod" }}
+            # -- loop-server.platform properties (for dynamic manifest generation) --
+            - name: LOOP_RELEASE_NAME
+              value: {{ .Release.Name }}
+            - name: LOOP_APP_VERSION
+              value: {{ .Chart.AppVersion | quote }}
+            - name: LOOP_CHART_NAME
+              value: {{ .Chart.Name }}
+            - name: LOOP_BRAND
+              value: {{ .Values.global.platform.brand }}
+            - name: LOOP_IMAGE_PULL_POLICY
+              value: {{ .Values.platform.imagePullPolicy | default "IfNotPresent" }}
+            - name: LOOP_PLATFORM_IMAGE_REGISTRY
+              value: {{ .Values.platform.imageRegistry | default "" | quote }}
+            - name: LOOP_GLOBAL_IMAGE_REGISTRY
+              value: {{ .Values.global.imageRegistry | default "" | quote }}
+            - name: LOOP_IMAGE_PULL_SECRETS
+              value: {{ .Values.global.imagePullSecrets | toJson | quote }}
+            - name: LOOP_GATEWAY_TYPE
+              value: {{ if (.Capabilities.APIVersions.Has "route.openshift.io/v1") }}OPENSHIFT_ROUTE{{ else }}EMISSARY{{ end }}
+{{- if eq (include "otel.enabled" .) "true" }}
+{{- include "otel.env-vars" . | nindent 12 }}
+{{- end }}
+{{- if and (index .Values "platform" "plan") (eq (index .Values "platform" "plan" "enabled") true) }}              
+            - name: DASHBOARDS_URL
+              value: 'https://{{ .Values.global.domain }}{{ index .Values "hcl-devopsplan-prod" "dashboards" "basePath" }}/'
+            - name: DASHBOARDS_USERNAME
+              value: '{{ index .Values "hcl-devopsplan-prod" "opensearch" "username" }}'
+            - name: DASHBOARDS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                    name: {{ .Release.Name }}-{{ index .Values "hcl-devopsplan-prod" "nameOverride" }}-opensearch
+                    key: opensearch-password
+            - name: OPENSEARCH_URL
+              value: 'https://{{ .Release.Name }}-{{ index .Values "hcl-devopsplan-prod" "nameOverride" }}-opensearch:9200'
+{{- end }}              
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: postgresql-password
+                  name: '{{ include "devops-platform.componentFullname" (dict "componentName" "loop" "context" .) }}'
+            - name: AUTOMATION_PRODUCT_VELOCITY_PLUGIN_PLAN_IMAGE
+              value: {{ include "devops-platform.velocityPluginImage" (dict "plugin" "plan"    "context" .) | quote }}
+            - name: AUTOMATION_PRODUCT_VELOCITY_PLUGIN_CONTROL_IMAGE
+              value: {{ include "devops-platform.velocityPluginImage" (dict "plugin" "control" "context" .) | quote }}
+            - name: AUTOMATION_PRODUCT_VELOCITY_PLUGIN_TEST_IMAGE
+              value: {{ include "devops-platform.velocityPluginImage" (dict "plugin" "test"    "context" .) | quote }}
+            - name: AUTOMATION_PRODUCT_VELOCITY_PLUGIN_DEPLOY_IMAGE
+              value: {{ include "devops-platform.velocityPluginImage" (dict "plugin" "deploy"  "context" .) | quote }}
+            - name: AUTOMATION_PRODUCT_VELOCITY_PLUGIN_BUILD_IMAGE
+              value: {{ include "devops-platform.velocityPluginImage" (dict "plugin" "build"  "context" .) | quote }}
+            - name: AUTOMATION_PRODUCT_VELOCITY_PLUGIN_YAML_IMAGE
+              value: {{ include "devops-platform.velocityPluginImage" (dict "plugin" "yaml"  "context" .) | quote }}
+            - name: AUTOMATION_PRODUCT_DEPLOY_AGENT_NAME
+              value: {{ printf "agent-%s-%s-0" .Release.Name (ternary "hcl-launch-agent-prod" "hcl-launch-agent-prod" (eq .Values.global.platform.brand "HCL")) | quote }}
+            - name: AUTOMATION_PRODUCT_MAP_DEPLOY_AGENT
+              value: {{ .Values.platform.deploy.mapDeployAgent | quote }}
+            - name: AUTOMATION_PRODUCT_BUILD_AGENT_NAME
+              value: {{ .Values.platform.build.agentName }}
+            - name: AUTOMATION_PRODUCT_CODE_CONTROL_WEBHOOK_URL
+              value: 'http://devops-code-container-mgr:3005/api/pull-request'
+            - name: AUTOMATION_PRODUCT_DEVOPS_CODE_GENIE_CLIENT_ID
+              value: {{ index .Values "hcl-devopscode" "platform" "oidc" "serviceClientId" }}
+            - name: AUTOMATION_PRODUCT_DEVOPS_PLAN_SERVICE_ACCOUNT_CLIENT_ID
+              value: {{ index .Values "hcl-devopsplan-prod" "platform" "oidc" "serviceClientId" }}
+            # -- loop-server.deployments.sendit-backend properties (for dynamic manifest generation) --
+            - name: SENDIT_BACKEND_IMAGE
+              value: {{ index .Values "learning-deployment" "image" }}
+            - name: SENDIT_BACKEND_NAMESPACE
+              value: {{ .Release.Namespace }}
+            - name: SENDIT_BACKEND_REPLICA_COUNT
+              value: {{ index .Values "learning-deployment" "replicaCount" | quote }}
+            - name: SENDIT_BACKEND_LOCAL_IMAGE
+              value: "false"
+            - name: SENDIT_BACKEND_IMAGE_PULL_POLICY
+              value: {{ .Values.platform.imagePullPolicy | default "IfNotPresent" }}
+            - name: SENDIT_BACKEND_INIT_IMAGE
+              value: {{ index .Values "learning-deployment" "image" }}
+            - name: SENDIT_BACKEND_INIT_LOCAL_IMAGE
+              value: "false"
+            - name: SENDIT_BACKEND_CONTAINER_PORT
+              value: "5000"
+            - name: SENDIT_BACKEND_SERVICE_PORT
+              value: {{ index .Values "learning-deployment" "service" "port" | quote }}
+            - name: SENDIT_BACKEND_COMPONENT_NAME
+              value: {{ index .Values "learning-deployment" "name" }}
+            - name: SENDIT_BACKEND_CONTAINER_NAME
+              value: {{ index .Values "learning-deployment" "name" }}
+            - name: SENDIT_BACKEND_SA_CREATE
+              value: {{ index .Values "learning-deployment" "serviceAccount" "create" | quote }}
+            - name: SENDIT_BACKEND_RESOURCES_REQUESTS_CPU
+              value: {{ index .Values "learning-deployment" "resources" "requests" "cpu" | quote }}
+            - name: SENDIT_BACKEND_RESOURCES_REQUESTS_MEMORY
+              value: {{ index .Values "learning-deployment" "resources" "requests" "memory" | quote }}
+            - name: SENDIT_BACKEND_RESOURCES_LIMITS_CPU
+              value: {{ index .Values "learning-deployment" "resources" "limits" "cpu" | quote }}
+            - name: SENDIT_BACKEND_RESOURCES_LIMITS_MEMORY
+              value: {{ index .Values "learning-deployment" "resources" "limits" "memory" | quote }}
+            - name: SPRING_APPLICATION_JSON
+              value: |
+                {
+                  "server": {
+                    "servlet": {
+                      "context-path" : "{{ .Values.loop.ingress.path }}"
+                    },
+                    "max-http-request-header-size": "32KB"
+                  },
+                  "spring": {
+                    "datasource": {
+                      "url": "jdbc:postgresql://{{ include "devops-platform.postgresql.hostname" . }}:{{ include "devops-platform.postgresql.port" . }}/loop{{ include "devops-platform.postgresql.jdbcTrailer" . }}",
+                      "username": "loop"
+                    },
+                    "security": {
+                      "oauth2": {
+                        "resourceserver": {
+                          "jwt": {
+                            "jwk-set-uri": "https://{{ .Values.global.domain }}{{ .Values.global.platform.oidc.jwksPath }}"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+          {{- with .Values.loop.livenessProbe | default .Values.platform.livenessProbe }}
+          {{- if .enabled }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- end }}
+          {{- with (.Values.loop.readinessProbe) | default .Values.platform.readinessProbe }}
+          {{- if .enabled }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.loop.resources | nindent 12 }}
+{{- "volumeMounts:" | nindent 10 }}
+{{- if .Values.platform.plan.enabled }}
+            - name: control-secret
+              mountPath: "/etc/control"
+              readOnly: true
+{{- end }}
+{{- template "devops-platform.volumeMounts.trust-store" $ }}
+{{- include "devops-platform.volumeMounts.update-ca-trust" . | nindent 10 }}
+            - name: loop-devcontainer-config
+              mountPath: /opt/loop/code-config.jsonc
+              subPath: code-config.jsonc
+              readOnly: true
+            - name: loop-devcontainer-config
+              mountPath: /opt/loop/code-genie-workitem-prompt.md
+              subPath: code-genie-workitem-prompt.md
+              readOnly: true
+{{- if eq (include "otel.enabled" .) "true" }}
+{{- include "otel.sidecar.conditional" . | nindent 8 }}
+{{- end }}
+      {{- with .Values.loop.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.loop.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.loop.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      volumes:
+{{- if .Values.platform.plan.enabled }}
+        - name: control-secret
+          secret:
+            secretName: '{{ .Release.Name }}-control-passwords'
+{{- end }}
+{{- template "devops-platform.volumes.tmp-volume" $ }}
+{{- template "devops-platform.volumes.keycloak-init-sh" $ }}
+{{- template "devops-platform.volumes.trust-store" $ }}
+{{- if index .Values "hcl-devops" "postgresql" "external" }}
+        - name: pg-ca-bundle
+          configMap:
+            name: '{{ .Release.Name }}-trust-ca-bundle'
+{{- end }}
+{{- include "devops-platform.volumes.update-ca-trust" . | nindent 6 }}
+        - name: loop-devcontainer-config
+          configMap:
+            name: {{ include "devops-platform.componentFullname" (dict "componentName" "loop-devcontainer-config" "context" .) }}
+            items:
+              - key: code-config.jsonc
+                path: code-config.jsonc
+              - key: code-genie-workitem-prompt.md
+                path: code-genie-workitem-prompt.md
+{{- if eq (include "otel.enabled" .) "true" }}
+{{- include "otel.sidecar.volume" (dict "serviceName" "loop" "context" .) | nindent 8 }}
+{{- end }}

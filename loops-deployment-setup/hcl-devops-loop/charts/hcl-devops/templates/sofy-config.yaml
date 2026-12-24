@@ -1,0 +1,144 @@
+{{- if .Values.global.sofySolution }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/instance: '{{ .Release.Name }}'
+    app.kubernetes.io/managed-by: '{{ .Release.Service }}'
+    app.kubernetes.io/name: gateway-sofy-config
+    app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+    app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+    helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+  name: '{{ .Release.Name }}-gateway-sofy-config'
+data:
+  sofy-config.json: |-
+    {
+      "name" : "hcl-devops",
+      "description" : "Speed innovation with continuous testing",
+      "displayName" : "HCL DevOps Test Hub",
+      "buildOptions": {
+        "dev": {
+          "useEmissary": true
+        }
+      },
+      "links": [
+        {
+          "displayName": "User Login",
+          "type": "ui",
+          "static": false,
+          "subdomain": "testhub",
+          "path": "/",
+          "credentials": [
+            {
+              "displayName": "unprivileged credentials",
+              "username": "demo.user",
+              "passwordSecret": {
+                "name": "{{ .Release.Name }}-demo",
+                "key": "user-password"
+              }
+            }
+          ]
+        },
+        {
+          "displayName": "Admin Login",
+          "type": "ui",
+          "static": false,
+          "subdomain": "testhub",
+          "path": "/",
+          "credentials": [
+            {
+              "displayName": "privileged credentials",
+              "username": "demo.admin",
+              "passwordSecret": {
+                "name": "{{ .Release.Name }}-demo",
+                "key": "admin-password"
+              }
+            }
+          ]
+        },
+        {
+          "displayName": "Keycloak",
+          "type": "ui",
+          "static": false,
+          "subdomain": "testhub",
+          "path": "{{ .Values.keycloak.path }}/admin",
+          "credentials": [
+            {
+              "displayName": "HCL DevOps embedded credentials",
+              "username": "{{ .Values.keycloak.username }}",
+              "passwordSecret": {
+                "name": "{{ .Release.Name }}-keycloak",
+                "key": "password"
+              }
+            }
+          ]
+        }
+      ],
+      "licensingFeatures" : [ "HOT_Server_Named_User", "HOT_Studio_Virtual_Users", "HOT_Studio_VUExe_Capacity", "HOT_Concurrent_Virtual_Service" ],
+      "services" : {
+        "core" : {
+          "disableAccessControl" : "true",
+          "disablePublicRoute" : "true"
+        },
+        "datasets" : {
+          "disableAccessControl" : "true",
+          "disablePublicRoute" : "true"
+        },
+        "execution" : {
+          "disableAccessControl" : "true",
+          "disablePublicRoute" : "true"
+        },
+        "extensions" : {
+          "disableAccessControl" : "true",
+          "disablePublicRoute" : "true"
+        },
+        "gateway" : {
+          "disableAccessControl" : "true",
+          "disablePublicRoute" : "true"
+        },
+        "results" : {
+          "disableAccessControl" : "true",
+          "disablePublicRoute" : "true"
+        },
+        "rm" : {
+          "disableAccessControl" : "true",
+          "disablePublicRoute" : "true"
+        },
+        "tam" : {
+          "disableAccessControl" : "true",
+          "disablePublicRoute" : "true"
+        },
+        "{{ .Release.Name }}-frontend" : {
+          "disableAccessControl" : "true",
+          "disablePublicRoute" : "true"
+        },
+{{- if not .Values.postgresql.external }}
+        "{{ tpl .Values.postgresql.hostname . }}" : {
+          "disableAccessControl" : "true",
+          "disablePublicRoute" : "true"
+        },
+        "{{ .Release.Name }}-postgresql-headless" : {
+          "disableAccessControl" : "true",
+          "disablePublicRoute" : "true"
+        },
+{{- end }}
+        "{{ .Release.Name }}-rabbitmq" : {
+          "disableAccessControl" : "true",
+          "disablePublicRoute" : "true"
+        },
+        "{{ .Release.Name }}-rabbitmq-headless" : {
+          "disableAccessControl" : "true",
+          "disablePublicRoute" : "true"
+        },
+        "{{ print .Release.Name "-ssocloak" | trunc 20 | trimSuffix "-" }}-headless" : {
+          "disableAccessControl" : "true",
+          "disablePublicRoute" : "true"
+        },
+        "{{ print .Release.Name "-ssocloak" | trunc 20 | trimSuffix "-" }}-http" : {
+          "disableAccessControl" : "true",
+          "disablePublicRoute" : "true"
+        }
+      },
+      "version" : "{{ .Chart.Version }}"
+    }
+{{- end }}

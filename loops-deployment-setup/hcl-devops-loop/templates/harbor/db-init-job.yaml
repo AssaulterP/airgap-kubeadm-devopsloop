@@ -1,0 +1,90 @@
+{{- if .Values.harbor.enabled }}
+
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: '{{ .Release.Name }}-harbor-db-init{{ .Release.Revision }}'
+  labels:
+    {{- include "devops-platform.labels" (dict "componentName" "harbor-db-init" "context" .) | nindent 4 }}
+spec:
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        {{- include "devops-platform.labels" (dict "componentName" "harbor-db-init" "context" .) | nindent 8 }}
+    spec:
+{{- if .Values.harbor.openshift.enabled }}
+      serviceAccountName: {{ required "harbor.serviceAccountName is required when harbor.openshift.enabled=true" .Values.harbor.serviceAccountName | quote }}
+      automountServiceAccountToken: false
+{{- end }}
+      restartPolicy: Never
+      containers:
+        - name: harbor-db-init
+          image: postgres:15
+          command:
+            - sh
+            - -ec
+            - |
+              echo "Waiting for existing DevOps Loop PostgreSQL..."
+
+              until PGPASSWORD="${POSTGRES_PASSWORD}" psql \
+                -h "${POSTGRES_HOST}" \
+                -p "${POSTGRES_PORT}" \
+                -U "${POSTGRES_USER}" \
+                -d postgres \
+                -c "select 1" >/dev/null 2>&1; do
+                echo "PostgreSQL not ready yet..."
+                sleep 10
+              done
+
+              echo "Checking Harbor database..."
+
+              DB_EXISTS=$(PGPASSWORD="${POSTGRES_PASSWORD}" psql \
+                -h "${POSTGRES_HOST}" \
+                -p "${POSTGRES_PORT}" \
+                -U "${POSTGRES_USER}" \
+                -d postgres \
+                -tAc "SELECT 1 FROM pg_database WHERE datname='${HARBOR_DB_NAME}'")
+
+              if [ "${DB_EXISTS}" != "1" ]; then
+                echo "Creating Harbor database ${HARBOR_DB_NAME}..."
+                PGPASSWORD="${POSTGRES_PASSWORD}" psql \
+                  -h "${POSTGRES_HOST}" \
+                  -p "${POSTGRES_PORT}" \
+                  -U "${POSTGRES_USER}" \
+                  -d postgres \
+                  -c "CREATE DATABASE ${HARBOR_DB_NAME};"
+              else
+                echo "Harbor database ${HARBOR_DB_NAME} already exists."
+              fi
+
+              echo "Granting privileges..."
+              PGPASSWORD="${POSTGRES_PASSWORD}" psql \
+                -h "${POSTGRES_HOST}" \
+                -p "${POSTGRES_PORT}" \
+                -U "${POSTGRES_USER}" \
+                -d postgres \
+                -c "GRANT ALL PRIVILEGES ON DATABASE ${HARBOR_DB_NAME} TO ${POSTGRES_USER};"
+
+              echo "Harbor DB initialization completed."
+
+          env:
+            - name: POSTGRES_HOST
+              value: {{ .Values.harbor.database.external.host | quote }}
+
+            - name: POSTGRES_PORT
+              value: {{ .Values.harbor.database.external.port | quote }}
+
+            - name: POSTGRES_USER
+              value: {{ .Values.harbor.database.external.username | quote }}
+
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.harbor.database.external.existingSecret | quote }}
+                  key: {{ .Values.harbor.database.external.passwordKey | quote }}
+
+            - name: HARBOR_DB_NAME
+              value: {{ .Values.harbor.database.external.coreDatabase | quote }}
+
+{{- end }}

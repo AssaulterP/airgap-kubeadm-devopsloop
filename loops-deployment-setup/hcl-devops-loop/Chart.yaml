@@ -1,0 +1,42 @@
+apiVersion: v2
+appVersion: 2.0.201
+dependencies:
+- condition: platform.plan.enabled
+  name: hcl-devopsplan-prod
+  repository: oci://hclcr.io/devops-plan
+  version: 3.0.801
+- condition: platform.deploy.enabled
+  name: hcl-launch-server-prod
+  repository: oci://hclcr.io/launch-helm
+  version: 8.0.26
+- condition: hcl-launch-server-prod.agent.enabled
+  name: hcl-launch-agent-prod
+  repository: oci://hclcr.io/launch-helm
+  version: 3.3.33
+- name: hcl-devops
+  repository: oci://hclcr.io/ot
+  version: 11.0.900
+- condition: platform.velocity.enabled
+  name: hcl-velocity
+  repository: oci://hclcr.io/accelerate
+  version: 5.2.6
+- condition: platform.code.enabled
+  name: hcl-devopscode
+  repository: file://charts/hcl-devopscode
+  version: 2.0.201
+- condition: platform.build.enabled
+  name: hcl-devops-build
+  repository: file://charts/hcl-devops-build
+  version: 2.0.201
+- condition: global.observability.enabled
+  name: observability
+  repository: file://./local-charts/observability
+  version: 1.0.0
+- condition: harbor.enabled
+  name: harbor
+  repository: https://helm.goharbor.io
+  version: 1.18.0
+description: A Helm chart for the DevOps Loop
+name: hcl-devops-loop
+type: application
+version: 2.0.201

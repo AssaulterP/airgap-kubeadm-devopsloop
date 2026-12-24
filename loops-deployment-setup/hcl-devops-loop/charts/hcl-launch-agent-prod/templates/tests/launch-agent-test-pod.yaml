@@ -1,0 +1,48 @@
+{{- include "sch.config.init" (list . "hcl-launch-agent.sch.chart.config.values") -}}
+{{- $fullName := include "sch.names.fullName" (list .) -}}
+{{- $helmTest := default "disabled" .Values.helmTestOverride }}
+{{- $imageSpec := include "{{ .Chart.Name }}.agentImageSpec" . | trim -}}
+{{- if ne $helmTest "disabled" }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "{{ $fullName }}-listagents-test"
+  labels:
+{{ include "sch.metadata.labels.standard" (list . "") | indent 4 }}
+    type: "test"
+  annotations:
+    "helm.sh/hook": test-success
+    "helm.sh/hook-delete-policy": hook-succeeded
+spec:
+  affinity:
+  {{- include "sch.affinity.nodeAffinity" (list .) | indent 4 }}
+  hostNetwork: false
+  hostPID: false
+  hostIPC: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1001
+  containers:
+    - name: "{{ $fullName }}-wget-test"
+      image: {{ $imageSpec | quote }}
+      securityContext:
+        privileged: false
+        readOnlyRootFilesystem: false
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+          - ALL
+      resources:
+        {{- if .Values.resources.constraints.enabled}}
+        limits:
+{{ toYaml .Values.resources.limits | indent 10 }}
+        requests:
+{{ toYaml .Values.resources.requests | indent 10 }}
+        {{- end }}
+      command: ["sh", "-c", "wget --no-check-certificate https://admin:admin@server-{{ $fullName | replace "agent" "server" }}:8443/cli/agentCLI -O -"]  # pragma: whitelist secret
+  {{- if .Values.image.secret }}
+  imagePullSecrets:
+  - name: {{ .Values.image.secret }}
+  {{- end }}
+  restartPolicy: Never
+{{- end }}

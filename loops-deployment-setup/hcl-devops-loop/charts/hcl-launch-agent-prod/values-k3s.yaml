@@ -1,0 +1,5 @@
+# an overlay for values.yaml intended to help make installation easier on single node k3s
+confVolume:
+  accessMode: ReadWriteOnce
+  size: 64Gi
+  storageClassName: local-path

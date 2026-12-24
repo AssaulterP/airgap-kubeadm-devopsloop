@@ -1,0 +1,34 @@
+Single-node setup is one command. Multi-node uses the five steps.
+single-node removes the control-plane taint so every deployment runs on this machine.
+multi-node leaves the taint, so Loop pods run on the worker nodes.
+
+Single node, from single-node/. This one command does the whole setup:
+
+   sudo ./setup.sh
+
+It installs the RPMs, prepares the node, creates the cluster, removes the
+control-plane taint, and deploys cert-manager, metrics-server, and Emissary
+on this machine. It also exports /nfs-storage from this node.
+To use another NFS server: sudo NFS_SERVER=<ip> NFS_PATH=<export> ./setup.sh
+
+Multi-node, from multi-node/, on every node for steps 1 and 2:
+
+1. sudo ./1-install-rpms.sh
+2. sudo ./2-prepare-k8s.sh
+3. On the first control plane: sudo ./3-init-k8s.sh <LB_IP>
+4. On the other nodes: sudo ./4-join-k8s.sh <LB_IP>:6443 --token <token> \
+     --discovery-token-ca-cert-hash sha256:<hash>
+   Add --control-plane --certificate-key <key> for another control plane.
+5. On the first control plane: sudo ./5-prepare-loop.sh
+
+Check either cluster before installing Loop. This changes nothing:
+   sudo ./verify-loop.sh
+
+Reset is optional, in the same folder, and only when a node must be wiped:
+   sudo ./reset-k8s.sh
+
+Then install Loop with loops-deployment-setup/HCL-loop-K8s-install.sh.
+The chart is loops-deployment-setup/hcl-devops-loop.
+Emissary is complete-kubeadm-package/emissary.
+Set INGRESS_IP to the externalIP on Service emissary-ingress.
+On a single node that address is this machine. On a multi-node cluster it is the load balancer.

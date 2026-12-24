@@ -1,0 +1,19 @@
+# Override file for private registry deployment
+# Usage: helm install devops-loop . \
+#          --set global.imageRegistry="YOUR_REGISTRY/PATH" \
+#          -f charts/observability/values-private-registry.yaml
+
+# This file ensures images are pulled from private registry
+# when global.imageRegistry is set
+
+# OTel Collector image - will be overridden in parent values
+# The parent chart must set this to: ${global.imageRegistry}/otel-opentelemetry-collector-contrib
+otel-collector:
+  image:
+    # When using private registry, parent should override to:
+    # ${REGISTRY}/otel-opentelemetry-collector-contrib:0.93.0
+    repository: otel/opentelemetry-collector-contrib  # Default public registry
+    tag: "0.93.0"
+
+# Data Prepper automatically uses global.imageRegistry
+# No override needed - template handles it dynamically

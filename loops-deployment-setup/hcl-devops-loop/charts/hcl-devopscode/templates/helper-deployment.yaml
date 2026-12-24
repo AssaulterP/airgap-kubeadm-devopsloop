@@ -1,0 +1,109 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: devops-code-container-mgr
+  labels:
+    app: devops-code-container-mgr
+    devops-code: code
+spec:
+  ports:
+  - name: http0
+    port: {{ .Values.containermgrservice.port }}
+    targetPort: 3005
+  selector:
+    app: devops-code-container-mgr
+    devops-code: code
+  type: ClusterIP    
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: devops-code-container-mgr
+  labels:
+    app: devops-code-container-mgr
+    devops-code: code
+spec:
+  replicas: {{ .Values.containermgrimage.replicaCount }}
+  selector:
+    matchLabels:
+      app: devops-code-container-mgr
+      devops-code: code
+  template:
+    metadata:
+      labels:
+        app: devops-code-container-mgr
+        devops-code: code
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+      - name: devops-code-container-mgr
+        image: {{ include "ibm-devopscode.imagePath" . }}/{{ .Values.containermgrimage.imageName }}:{{ .Values.containermgrimage.tag}}
+        imagePullPolicy: {{ .Values.containermgrimage.pullPolicy }}
+        command: ['/usr/local/bin/docker-entrypoint.sh']
+        ports:
+        - containerPort: 3005 
+        env:
+        - name: IMAGE_REGISTRY
+          value: {{ .Values.global.imageRegistry }}
+        - name: EXTERNAL_IMAGE_REGISTRY
+          value: {{ .Values.global.externalImageRegistry }}
+        - name: RWO_STORAGE_CLASS
+          value: {{ .Values.global.persistence.rwoStorageClass }}            
+        - name: RWX_STORAGE_CLASS
+          value: {{ .Values.global.persistence.rwxStorageClass }}              
+        - name: IMAGE_PULL_SECRETS
+          {{- if gt (len .Values.global.imagePullSecrets) 0 }}
+          value: {{ (index .Values.global.imagePullSecrets 0).name | quote }}
+          {{- else }}
+          value: ""
+          {{- end }}        
+        - name: PLATFORM_NAMESPACE
+          value: {{ .Release.Namespace }}
+        - name: CODE_VERSION
+          value: {{ .Chart.Version }}  
+        - name: PLATFORM_ISSUER_PATH
+          value: {{ .Values.global.platform.oidc.issuerPath }}
+        - name: PLATFORM_FQDM
+          value: {{ .Values.global.domain }}
+        - name: NON_IDE_CONTAINER_TIMEOUT
+          value: "{{ .Values.global.nonIdeContainerTimeout }}"
+        - name: PLATFORM_CLIENT_ID
+          value: {{ .Values.platform.oidc.clientId }}
+        - name: PLATFORM_PATH
+          value: {{ .Values.global.platform.path }}
+        - name: CLIENT_ID
+          value: {{ index .Values "platform" "oidc" "serviceClientId" }}
+        - name: CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: oauth-client-secret
+              name: '{{ tpl (index .Values "platform" "oidc" "serviceClientSecret") . }}'
+        - name: API_CLIENT_ID
+          value: {{ index .Values "platform" "api" "oidc" "clientId" }}
+        - name: API_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: oauth-client-secret
+              name: '{{ tpl (index .Values "platform" "api" "oidc" "clientSecret") . }}'
+        - name: PLATFORM_BRAND
+          value: {{ .Values.global.platform.brand }}  
+        - name: IGNORE_SELF_SIGNED_IN_CURL
+          value: "{{ .Values.global.ignoreSelfSignedInCurl }}"
+        - name: IS_OCP
+          {{- if (.Capabilities.APIVersions.Has "route.openshift.io/v1") }}
+          value: "true"
+          {{- else }}
+          value: "false"
+          {{- end }}
+        {{- if .Values.global.privateCaBundleSecretName }}
+        {{- $privateCaCert := index (lookup "v1" "Secret" .Release.Namespace .Values.global.privateCaBundleSecretName).data "ca.crt" -}}
+        {{- if $privateCaCert }}
+        - name: DEVOPS_CACERT
+          value: {{ $privateCaCert | b64dec | quote }}
+        {{- end }}
+        {{- end }}    
+                  
+      serviceAccountName: devops-code-container-mgr-svcact

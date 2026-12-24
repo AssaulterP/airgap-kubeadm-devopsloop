@@ -1,0 +1,94 @@
+{{- if (.Capabilities.APIVersions.Has "getambassador.io/v2") }} 
+apiVersion: getambassador.io/v2
+kind: Mapping
+metadata:
+  labels:
+    {{- include "devops-platform.labels" (dict "componentName" "mcploop-mapping" "context" .) | nindent 4 }}
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "mcploop" "context" .) }}
+spec:
+{{- if .Values.global.ambassadorID }}
+  ambassador_id: [ '{{ .Values.global.ambassadorID }}' ]
+{{- end }}
+  bypass_auth: true
+  host: {{ .Values.global.domain }}
+  prefix: {{ .Values.mcploop.ingress.path }}
+  rewrite: ''
+  service: http://{{ include "devops-platform.componentFullname" (dict "componentName" "mcploop" "context" .) }}:{{ .Values.mcploop.service.port }}
+  timeout_ms: {{ .Values.mcploop.ingress.timeout }}
+
+---
+# Additional Mapping for OAuth-protected resource.
+apiVersion: getambassador.io/v2
+kind: Mapping
+metadata:
+  labels:
+    {{- include "devops-platform.labels" (dict "componentName" "mcploop-mapping-oauth" "context" .) | nindent 4 }}
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "mcploop-oauth" "context" .) }}
+spec:
+{{- if .Values.global.ambassadorID }}
+  ambassador_id: [ '{{ .Values.global.ambassadorID }}' ]
+{{- end }}
+  bypass_auth: true
+  host: {{ .Values.global.domain }}
+  prefix: /.well-known/oauth-protected-resource/loop/mcp
+  rewrite: ''
+  service: http://{{ include "devops-platform.componentFullname" (dict "componentName" "mcploop" "context" .) }}:{{ .Values.mcploop.service.port }}
+  timeout_ms: {{ .Values.mcploop.ingress.timeout }}
+
+---
+#Additional Mapping for Claude desktop client
+apiVersion: getambassador.io/v2
+kind: Mapping
+metadata:
+  labels:
+    {{- include "devops-platform.labels" (dict "componentName" "claude" "context" .) | nindent 4 }}
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "claude" "context" .) }}
+spec:
+{{- if .Values.global.ambassadorID }}
+  ambassador_id: [ '{{ .Values.global.ambassadorID }}' ]
+{{- end }}
+  bypass_auth: true
+  host: {{ .Values.global.domain }}
+  prefix: /.well-known/oauth-authorization-server/auth/realms/devops-automation
+  rewrite: /auth/realms/devops-automation/.well-known/oauth-authorization-server
+  service: '{{ print .Release.Name "-ssocloak" | trunc 20 | trimSuffix "-" }}-http'
+  timeout_ms: {{ .Values.mcploop.ingress.timeout }}
+
+---
+# Additional Mapping for claude client
+apiVersion: getambassador.io/v2
+kind: Mapping
+metadata:
+  labels:
+    {{- include "devops-platform.labels" (dict "componentName" "claude-map" "context" .) | nindent 4 }}
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "claude-map" "context" .) }}
+spec:
+{{- if .Values.global.ambassadorID }}
+  ambassador_id: [ '{{ .Values.global.ambassadorID }}' ]
+{{- end }}
+  bypass_auth: true
+  host: {{ .Values.global.domain }}
+  prefix: /.well-known/openid-configuration/auth/realms/devops-automation
+  rewrite: /auth/realms/devops-automation/.well-known/openid-configuration
+  service: '{{ print .Release.Name "-ssocloak" | trunc 20 | trimSuffix "-" }}-http'
+  timeout_ms: {{ .Values.mcploop.ingress.timeout }}
+
+---
+# Additional Mapping for claude client registration
+apiVersion: getambassador.io/v2
+kind: Mapping
+metadata:
+  labels:
+    {{- include "devops-platform.labels" (dict "componentName" "claude-reg" "context" .) | nindent 4 }}
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "claude-reg" "context" .) }}
+spec:
+{{- if .Values.global.ambassadorID }}
+  ambassador_id: [ '{{ .Values.global.ambassadorID }}' ]
+{{- end }}
+  bypass_auth: true
+  host: {{ .Values.global.domain }}
+  prefix: /auth/realms/devops-automation/clients-registrations/openid-connect
+  rewrite: ''
+  service: http://{{ include "devops-platform.componentFullname" (dict "componentName" "mcploop" "context" .) }}:{{ .Values.mcploop.service.port }}
+  timeout_ms: {{ .Values.mcploop.ingress.timeout }}
+{{- end }}

@@ -1,0 +1,71 @@
+
+Please wait for pods to settle before continuing, with:
+ $ watch {{ .Values.global.cmdKubectl }} get pods -n {{ .Release.Namespace }}
+ 
+Use the username is {{ index .Values "hcl-devops" "keycloak" "username" }} and the password retrieved with:
+ $ {{ .Values.global.cmdKubectl }} get secret -n {{ .Release.Namespace }} {{ .Release.Name }}-keycloak -o jsonpath="{.data.password}" | base64 --decode; echo
+
+
+The application will then be available at https://{{ .Values.global.domain }}
+
+To add users, login to Keycloak at https://{{ .Values.global.domain }}{{ index .Values "hcl-devops" "keycloak" "path" }} Create a user in the {{ index .Values "hcl-devops" "keycloak" "realm" }} realm and add the user to the Users or Admin group as appropriate. 
+
+{{ if index .Values "hcl-devops" "ingress" "cert" "selfSigned" }}
+The certificate can be retrieved to add to your trust store using:
+$ {{- if eq .Chart.Name "hcl-devops-loop" }}
+  {{ .Values.global.cmdKubectl }} get secret -n {{ .Release.Namespace }} {{ .Values.global.hclCertSecretName }} -o "jsonpath={.data['ca\.crt']}" | base64 --decode > ca-for-browser.pem
+{{- else }}
+  {{ .Values.global.cmdKubectl }} get secret -n {{ .Release.Namespace }} {{ .Values.global.ibmCertSecretName }} -o "jsonpath={.data['ca\.crt']}" | base64 --decode > ca-for-browser.pem
+{{- end }}
+{{- else }}
+The certificate should already be trusted.
+{{- end }}
+
+{{- $configOverrides := include "devops-platform.analyticsaiConfigOverridesJson" . | fromJson }}
+{{- $promptFiles := $configOverrides.promptFiles | default dict }}
+{{- $contextFiles := $configOverrides.contextFiles | default dict }}
+{{- $configFiles := $configOverrides.configFiles | default dict }}
+{{- $defaultTaskFiles := $configOverrides.defaultTaskFiles | default dict }}
+{{- $defaultTaskIconFiles := $configOverrides.defaultTaskIconFiles | default dict }}
+{{- if and ($configOverrides.enabled | default false) (or (gt (len $promptFiles) 0) (gt (len $contextFiles) 0) (gt (len $configFiles) 0) (gt (len $defaultTaskFiles) 0) (gt (len $defaultTaskIconFiles) 0)) }}
+
+WARNING: AnalyticsAI configuration overrides are enabled for this release.
+These overrides persist across upgrades until you explicitly disable or remove them.
+For version upgrades, review these overrides and disable if they are not intentionally required:
+  --set analyticsai.configOverrides.enabled=false
+
+{{- if gt (len $promptFiles) 0 }}
+Active promptFiles overrides: {{ join ", " (keys $promptFiles | sortAlpha) }}
+{{- end }}
+{{- if gt (len $contextFiles) 0 }}
+Active contextFiles overrides: {{ join ", " (keys $contextFiles | sortAlpha) }}
+{{- end }}
+{{- if gt (len $configFiles) 0 }}
+Active configFiles overrides: {{ join ", " (keys $configFiles | sortAlpha) }}
+{{- end }}
+{{- if gt (len $defaultTaskFiles) 0 }}
+Active defaultTaskFiles overrides: {{ join ", " (keys $defaultTaskFiles | sortAlpha) }}
+{{- end }}
+{{- if gt (len $defaultTaskIconFiles) 0 }}
+Active defaultTaskIconFiles overrides: {{ join ", " (keys $defaultTaskIconFiles | sortAlpha) }}
+{{- end }}
+{{- end }}
+
+{{- if .Values.mcploop.toolDescriptions }}
+
+WARNING: MCP tool description overrides are enabled for this release via mcploop.toolDescriptions.
+This mechanism overrides the bundled tool descriptions used by the mcp-devops-loop service.
+Note: This is separate from analyticsai.configOverrides (which overrides AnalyticsAI prompt/context/config files).
+  - mcploop.toolDescriptions: Overrides MCP tool and parameter descriptions (affects LLM tool-calling behavior).
+  - analyticsai.configOverrides: Overrides AnalyticsAI prompt files, context files, and config files.
+For version upgrades, review these overrides and disable if they are not intentionally required:
+  --set mcploop.toolDescriptions=null
+{{- end }}
+
+Build ID: 2.0.201 42 2026-08-14 13:28
+Products Version
+DevOps Plan: 3.0.801
+DevOps Deploy: 8.0.26
+DevOps Velocity: 5.2.6
+DevOps Code: 2.0.201
+DevOps Build: 2.0.201

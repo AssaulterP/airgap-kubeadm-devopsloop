@@ -1,0 +1,71 @@
+{{- if eq (((.Values.global).platform).enabled) (false) }}
+{{- if and (.Capabilities.APIVersions.Has "getambassador.io/v2") .Values.emissary.host.enabled }}
+{{- include "sch.config.init" (list . "hcl-launch-server.sch.chart.config.values") -}}
+{{- $fullName := include "sch.names.fullName" (list .) -}}
+
+{{- $ambassadorID := .Values.global.ambassadorID }}
+{{- $securityModel := .Values.emissary.listener.securityModel }}
+{{- $l7Depth := .Values.emissary.listener.l7Depth }}
+
+# HTTPS Listener
+apiVersion: getambassador.io/v3alpha1
+kind: Listener
+metadata:
+  name: {{ $fullName }}-https
+  labels:
+    {{- include "sch.metadata.labels.standard" (list .) | nindent 4 }}
+spec:
+  {{- if $ambassadorID }}
+  ambassador_id: [ "{{ $ambassadorID }}" ]
+  {{- end }}
+  port: {{ .Values.emissary.listener.httpsPort }}
+  protocol: HTTPS
+  securityModel: {{ $securityModel }}
+  l7Depth: {{ $l7Depth }}
+  hostBinding:
+    namespace:
+      from: SELF
+
+---
+
+# WSS Listener
+apiVersion: getambassador.io/v3alpha1
+kind: Listener
+metadata:
+  name: {{ $fullName }}-wss
+  labels:
+    {{- include "sch.metadata.labels.standard" (list .) | nindent 4 }}
+spec:
+  {{- if $ambassadorID }}
+  ambassador_id: [ "{{ $ambassadorID }}" ]
+  {{- end }}
+  port: {{ .Values.emissary.listener.wssPort }}
+  protocol: TCP
+  securityModel: INSECURE
+  hostBinding:
+    namespace:
+      from: SELF
+
+---
+
+# HTTP Listener
+apiVersion: getambassador.io/v3alpha1
+kind: Listener
+metadata:
+  name: {{ $fullName }}-http
+  labels:
+    {{- include "sch.metadata.labels.standard" (list .) | nindent 4 }}
+spec:
+  {{- if $ambassadorID }}
+  ambassador_id: [ "{{ $ambassadorID }}" ]
+  {{- end }}
+  port: {{ .Values.emissary.listener.httpPort }}
+  protocol: HTTP
+  securityModel: {{ $securityModel }}
+  l7Depth: {{ $l7Depth }}
+  hostBinding:
+    namespace:
+      from: SELF
+
+{{- end }}
+{{- end }}

@@ -1,0 +1,40 @@
+{{- if and .Values.postgresql.enabled .Values.postgresql.enableExternalAccess .Values.ingress.enabled (eq .Values.ingress.type "mapping") (.Values.postgresql.service.exposePort) }}
+
+# ---------------------------------------------------------
+# 1. Emissary Listener for PostgreSQL
+# Namespace: emissary
+# ---------------------------------------------------------
+apiVersion: getambassador.io/v3alpha1
+kind: Listener
+metadata:
+  name: {{ include "plan.fullname" . }}-postgresql-listener
+  namespace: emissary
+  labels:
+    {{- include "ccm.labels" . | nindent 4 }}
+spec:
+  port: {{ include "postgresql.containerPort" . }}
+  protocol: TCP
+  securityModel: XFP
+  hostBinding:
+    namespace:
+      from: ALL
+
+---
+# ---------------------------------------------------------
+# 2. TCP Mapping to route PostgreSQL TCP traffic
+# Namespace: devops-loop
+# ---------------------------------------------------------
+apiVersion: getambassador.io/v3alpha1
+kind: TCPMapping
+metadata:
+  name: {{ include "plan.fullname" . }}-postgresql-tcp
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ccm.labels" . | nindent 4 }}
+spec:
+  ambassador_id:
+  - --apiVersion-v3alpha1-only--default
+  port: {{ .Values.postgresql.service.exposePort }}
+  service: {{ include "plan.fullname" . }}-postgresql.{{ .Release.Namespace }}:{{ include "postgresql.containerPort" . }}
+
+{{- end }}

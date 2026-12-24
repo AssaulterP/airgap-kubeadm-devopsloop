@@ -1,0 +1,9 @@
+# Format:
+# source_image target_project target_repo target_tag
+#
+# Internet-connected source example:
+#docker://docker.io/library/alpine:latest bootstrap alpine seed-auto-20260511
+docker://docker.io/library/node:20 bootstrap node appscan-validation-20260514
+#
+# Air-gapped/local archive example:
+# docker-archive:/opt/loop-airgap/images/alpine.tar bootstrap alpine seed-auto-1

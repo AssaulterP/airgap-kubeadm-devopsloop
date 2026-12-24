@@ -1,0 +1,25 @@
+{{- if .Values.mcploop.toolDescriptions }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "mcploop-tool-descriptions" "context" .) }}
+  labels:
+      {{- include "devops-platform.labels" (dict "componentName" "mcploop" "context" .) | nindent 6 }}
+data:
+  tool_descriptions.json: |
+    {{- .Values.mcploop.toolDescriptions | toPrettyJson | nindent 4 }}
+{{- end }}
+# the structure of value in values.yaml for tool descriptions should be as follows:
+# mcploop:
+#   toolDescriptions:
+#     tools:
+#       get_all_tenants:
+#         description: "Get a list of all tenants the user has access to."
+#         params:
+#           teamspace_id: "The ID of the teamspace to get tenants for."
+#       get_all_teamspaces:
+#         description: "Get a list of all teamspaces the user has access to."
+#       get_all_teamspace_users:
+#         description: "Get a list of all users in a given teamspace."
+#         params:
+#           teamspace_id: "The ID of the teamspace to get users for."

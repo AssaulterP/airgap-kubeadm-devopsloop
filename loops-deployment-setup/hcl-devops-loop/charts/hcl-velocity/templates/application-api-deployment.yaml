@@ -1,0 +1,128 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: application-api
+  labels:
+    {{- include "acc.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $vars := merge (dict) . -}}
+      {{- $_ := set $vars "accService" "application-api" -}}
+      {{- include "acc.selector" $vars | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $vars := merge (dict) . -}}
+        {{- $_ := set $vars "accService" "application-api" -}}
+        {{- include "acc.specTemplateLabels" $vars | nindent 8 }}
+      annotations:
+        {{- include "acc.productAnnotations" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccountName }}
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      imagePullSecrets:
+        {{- include "acc.imagePullSecrets" . | nindent 8 }}
+      affinity:
+        {{- $vars := merge (dict) . -}}
+        {{- $_ := set $vars "accWorkloadClass" "transactional" -}}
+        {{- include "acc.nodeAffinity" $vars | nindent 8 }}
+      initContainers:
+        - name: init-amqp
+          image:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accImageRegistry" .Values.imageRegistry.redhat -}}
+            {{- $_ := set $vars "accImageName" "ubi10/ubi-minimal" -}}
+            {{- $_ := set $vars "accImageTag" "latest" -}}
+            {{- include "acc.external.image" $vars | nindent 12 }}
+          imagePullPolicy: IfNotPresent
+          resources:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "init-container" -}}
+            {{- include "acc.resources" $vars | nindent 12 }}
+          securityContext:
+            {{- include "acc.securityContext" . | nindent 12 }}
+          command:
+            - sh
+            - '-c'
+            - 'until [ "$(curl -s -o /dev/null -w "%{http_code}" http://accelerate-rabbitmq:15672)" == "200" ]; do echo waiting for amqp; sleep 5; done;'
+      containers:
+        - name: application-api
+          image:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accImageRegistry" .Values.imageRegistry.accelerateRegistry -}}
+            {{- $_ := set $vars "accImageRegistryPath" .Values.imageRegistry.acceleratePath -}}
+            {{- $_ := set $vars "accImageName" "application-api" -}}
+            {{- $_ := set $vars "accImageTag" "5.2.6.6" -}}
+            {{- include "acc.image" $vars | nindent 12 }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3499
+          env:
+            - name: NODE_OPTIONS
+              {{- $vars := merge (dict) . -}}
+              {{- $_ := set $vars "accService" "application-api" -}}
+              {{- include "acc.maxOldSpaceSize" $vars | nindent 14 }}
+            - name: PORT
+              value: '3499'
+            - name: LOG_LEVEL
+              value: {{ .Values.loglevel }}
+            - name: OPEN_TELEMETRY
+              value: {{ .Values.openTelemetryEnabled }}
+            - name: OPEN_TELEMETRY_LOG_LEVEL
+              value: {{ .Values.openTelemetryLogLevel }}
+            - name: OPEN_TELEMETRY_COLLECTOR
+              value: {{ index .Values "opentelemetry-collector" "fullnameOverride" }}
+            - name: DB_TYPE
+              value: mongo
+            - name: MONGO_URL
+              {{- include "acc.mongoUrl" . | nindent 14 }}
+            - name: MONGO_DB
+              value: application-api
+            - name: BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.tokens }}
+                  key: apiToken
+            - name: GRAPHQL_URL
+              value: 'http://release-events-api:8080'
+            - name: RABBITMQ_HOST
+              value: accelerate-rabbitmq
+            - name: RABBITMQ_PORT
+              value: '5672'
+            - name: RABBITMQ_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.rabbit }}
+                  key: user
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.rabbit }}
+                  key: password
+            - name: SECURITY_API_URL
+              value: 'http://security-api:3911'
+            {{- include "acc.nodeTlsCaEnv" . | nindent 12 }}
+            - name: BRANDING
+              value: HCL
+          resources:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "application-api" -}}
+            {{- include "acc.resources" $vars | nindent 12 }}
+          securityContext:
+            {{- include "acc.securityContext" . | nindent 12 }}
+          livenessProbe:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "application-api" -}}
+            {{- $_ := set $vars "accLivenessPort" 3499 -}}
+            {{- include "acc.livenessProbe" $vars | nindent 12 }}
+          readinessProbe:
+            {{- $vars := merge (dict) . -}}
+            {{- $_ := set $vars "accService" "application-api" -}}
+            {{- $_ := set $vars "accReadinessPort" 3499 -}}
+            {{- include "acc.readinessProbe" $vars | nindent 12 }}
+          {{- include "acc.wrappedVolumeMounts" . | nindent 10 }}
+      {{- include "acc.wrappedVolumes" . | nindent 6 }}

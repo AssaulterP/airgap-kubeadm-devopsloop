@@ -1,0 +1,100 @@
+{{- include "devops-platform.checkRequiredValues" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "learning-webserver" "context" .) }}
+  labels:
+    {{- include "devops-platform.labels" (dict "componentName" "learning-webserver" "context" .) | nindent 6 }}
+spec:
+  replicas: {{ index .Values "learning-webserver" "replicaCount" | default 1 }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "devops-platform.selectorLabels" (dict "componentName" "learning-webserver" "context" .) | nindent 6 }}
+  template:
+    metadata:
+      {{- with (mergeOverwrite (deepCopy .Values.platform.deploymentAnnotations) (index .Values "learning-webserver" "deploymentAnnotations")) }}
+      annotations:
+        {{- range $key, $value := . }}
+        {{ $key }}: {{ $value | quote }}
+        {{- end }}
+      {{- end }}
+      labels:
+        {{- include "devops-platform.labels" (dict "componentName" "learning-webserver" "context" .) | nindent 8 }}
+        {{- with (mergeOverwrite (deepCopy .Values.platform.podLabels) (index .Values "learning-webserver" "podLabels")) }}
+          {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "devops-platform.serviceAccountName" (dict "componentName" "learning-webserver" "context" .) }}
+      {{- with (mergeOverwrite (deepCopy .Values.platform.podAnnotations) (index .Values "learning-webserver" "podAnnotations")) }}
+      annotations:
+        {{- range $key, $value := . }}
+        {{ $key }}: {{ $value | quote }}
+        {{- end }}
+      {{- end }}
+      securityContext:
+        {{- with index .Values "learning-webserver" "podSecurityContext" | default .Values.platform.podSecurityContext }}
+          {{- toYaml . | nindent 8 }}
+        {{- end }}
+      volumes:
+        - name: nginx-config
+          configMap:
+            name: {{ include "devops-platform.componentFullname" (dict "componentName" "learning-webserver" "context" .) }}
+            defaultMode: 509
+        - name: nginx-web
+          persistentVolumeClaim:
+            claimName: {{ include "devops-platform.componentFullname" (dict "componentName" "learning-webserver" "context" .) }}
+      containers:
+      - name: {{ index .Values "learning-webserver" "name" }}
+        {{- with index .Values "learning-webserver" "securityContext" | default .Values.platform.securityContext }}
+        securityContext:
+          {{- toYaml . | nindent 12 }}
+        {{- end }}
+        image: {{ include "devops-platform.image" (dict "componentName" "learning-webserver" "context" .) }}
+        imagePullPolicy: {{ index .Values "learning-webserver" "imagePullPolicy" | default .Values.platform.imagePullPolicy }}
+        ports:
+          - name: http
+            containerPort: {{ index .Values "learning-webserver" "service.port" | default 8080}}
+            protocol: TCP
+        env:
+          - name: NGINX_SERVER_NAME
+            value: {{ .Values.global.domain }}
+        {{- with index .Values "learning-webserver" "livenessProbe" | default .Values.platform.livenessProbe }}
+        {{- if .enabled }}
+        livenessProbe:
+          {{- toYaml . | nindent 12 }}
+        {{- end }}
+        {{- end }}
+        {{- with index .Values "learning-webserver" "readinessProbe" | default .Values.platform.readinessProbe }}
+        {{- if .enabled }}
+        readinessProbe:
+          {{- toYaml . | nindent 12 }}
+        {{- end }}
+        {{- end }}
+        resources:
+          {{- toYaml (index .Values "learning-webserver" "resources") | nindent 12 }}
+        volumeMounts:
+          - name: nginx-config
+            mountPath: /etc/nginx/nginx.conf
+            subPath: nginx.conf
+          - name: nginx-web
+            mountPath: "/var/www"
+        resources:
+          {{- toYaml (index .Values "learning-webserver" "resources") | nindent 12 }}
+      {{- with index .Values "learning-webserver" "nodeSelector" }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with index .Values "learning-webserver" "affinity" }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with index .Values "learning-webserver" "tolerations" }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

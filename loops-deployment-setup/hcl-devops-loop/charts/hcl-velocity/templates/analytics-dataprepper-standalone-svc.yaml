@@ -1,0 +1,31 @@
+{{- if and (not ((.Values.global).platform).enabled) .Values.externalKeycloak.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: accelerate-data-prepper
+  labels:
+    {{- include "acc.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- $vars := merge (dict) . -}}
+    {{- $_ := set $vars "accService" "accelerate-data-prepper" -}}
+    {{- include "acc.selector" $vars | nindent 6 }}
+  ports:
+  - port: 4900
+    targetPort: 4900
+    protocol: TCP
+    name: metrics
+  - port: 21890
+    targetPort: 21890
+    protocol: TCP
+    name: otel-traces
+  - port: 21891
+    targetPort: 21891
+    protocol: TCP
+    name: otel-metrics
+  - port: 21892
+    targetPort: 21892
+    protocol: TCP
+    name: otel-logs
+{{- end }}

@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+
+  name: {{ include "devops-platform.componentFullname" (dict "componentName" "genie-repo-name" "context" .) }}
+  labels:
+      {{- include "devops-platform.labels" (dict "componentName" "genie-repo-name" "context" .) | nindent 6 }}
+data:
+  AUTOMATION_PRODUCT_LOOP_GENIE_REPO_PREFIX: "-TASKS"

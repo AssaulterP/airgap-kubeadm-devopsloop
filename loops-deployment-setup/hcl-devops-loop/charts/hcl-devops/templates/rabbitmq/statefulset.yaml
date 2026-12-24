@@ -1,0 +1,164 @@
+{{- if include "testhub.rabbitmq.enabled" . }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  labels:
+    app.kubernetes.io/instance: '{{ .Release.Name }}'
+    app.kubernetes.io/managed-by: '{{ .Release.Service }}'
+    app.kubernetes.io/name: rabbitmq
+    app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+    app.kubernetes.io/version: '{{ regexReplaceAll "-.*" .Chart.AppVersion "" }}'
+    helm.sh/chart: '{{ .Chart.Name }}-{{ .Chart.Version }}'
+  name: '{{ .Release.Name }}-rabbitmq'
+spec:
+  podManagementPolicy: OrderedReady
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: '{{ .Release.Name }}'
+      app.kubernetes.io/name: rabbitmq
+      app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+  serviceName: '{{ .Release.Name }}-rabbitmq-headless'
+  template:
+    metadata:
+      annotations:
+        checksum/config: '{{ include (print $.Template.BasePath "/rabbitmq/configmap.yaml") . | sha256sum }}'
+        productVersion: "11.0.9"
+      labels:
+        app.kubernetes.io/instance: '{{ .Release.Name }}'
+        app.kubernetes.io/name: rabbitmq
+        app.kubernetes.io/part-of: '{{ .Chart.Name }}'
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/arch
+                operator: In
+                values:
+                - amd64
+{{- if .Values.priorityClassName }}
+      priorityClassName: '{{ .Values.priorityClassName }}'
+{{- end }}
+      containers:
+      - env:
+        - name: K8S_ADDRESS_TYPE
+          value: hostname
+        - name: K8S_SERVICE_NAME
+          value: '{{ .Release.Name }}-rabbitmq-headless'
+        - name: MY_POD_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        - name: MY_POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: MY_POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: RABBITMQ_DEFAULT_PASS
+          valueFrom:
+            secretKeyRef:
+              key: rabbitmq-password
+              name: '{{ .Release.Name }}-rabbitmq'
+        - name: RABBITMQ_DEFAULT_USER
+          value: user
+        - name: RABBITMQ_ERLANG_COOKIE
+          valueFrom:
+            secretKeyRef:
+              key: rabbitmq-erlang-cookie
+              name: '{{ .Release.Name }}-rabbitmq'
+        - name: RABBITMQ_LOGS
+          value: '-'
+        - name: RABBITMQ_USE_LONGNAME
+          value: 'true'
+        - name: K8S_HOSTNAME_SUFFIX
+          value: .$(K8S_SERVICE_NAME).$(MY_POD_NAMESPACE).svc.{{ .Values.clusterDomain }}
+        - name: RABBITMQ_NODENAME
+          value: rabbit@$(MY_POD_NAME).$(K8S_SERVICE_NAME).$(MY_POD_NAMESPACE).svc.{{ .Values.clusterDomain }}
+        - name: RABBITMQ_MNESIA_DIR
+          value: /var/lib/rabbitmq/mnesia/$(RABBITMQ_NODENAME)
+        image: '{{ (default (default (ternary (regexReplaceAll .Values.sofy.imageRegistryRegex .Values.global.hclImageRegistry .Values.sofy.imageRegistryRepl) .Values.imageRegistry .Values.global.sofySolutionContext) .Values.global.imageRegistry) .Values.rabbitmq.registry) }}/{{ regexReplaceAll .Values.imageRepoRegex .Values.rabbitmq.image .Values.imageRepoRepl }}'
+        imagePullPolicy: IfNotPresent
+        lifecycle:
+          preStop:
+            exec:
+              command:
+              - /bin/bash
+              - -ec
+              - rabbitmqctl stop_app
+        livenessProbe:
+          exec:
+            command:
+            - /bin/bash
+            - -ec
+            - rabbitmq-diagnostics -q ping
+          failureThreshold: 6
+          initialDelaySeconds: 60
+          periodSeconds: 30
+          timeoutSeconds: 20
+        startupProbe:
+          exec:
+            command:
+            - /bin/bash
+            - -ec
+            - rabbitmq-diagnostics -q ping
+          failureThreshold: 12
+          periodSeconds: 10
+          timeoutSeconds: 20
+        name: main
+        ports:
+        - containerPort: 5672
+          name: amqp
+        readinessProbe:
+          exec:
+            command:
+            - /bin/bash
+            - -ec
+            - rabbitmq-diagnostics -q check_running && rabbitmq-diagnostics -q check_local_alarms
+          initialDelaySeconds: 10
+          periodSeconds: 30
+          timeoutSeconds: 20
+{{- if .Values.rabbitmq.resources }}
+        resources: {{- toYaml .Values.rabbitmq.resources | nindent 10 }}
+{{- end }}
+{{- template "testhub.container.security-context" (mergeOverwrite .Values.containerSecurityContext (dict "readOnlyRootFilesystem" false) ) }}
+        volumeMounts:
+        - name: configuration
+          mountPath: /etc/rabbitmq/rabbitmq.conf
+          subPath: rabbitmq.conf
+        - name: configuration
+          mountPath: /etc/rabbitmq/enabled_plugins
+          subPath: enabled_plugins
+        - name: data
+          mountPath: /var/lib/rabbitmq/mnesia
+{{- if include "testhub.hclImagePullSecret" . }}
+      imagePullSecrets:
+      - name: '{{ include "testhub.hclImagePullSecret" . }}'
+{{- end }}
+      hostIPC: false
+      hostNetwork: false
+      hostPID: false
+{{- template "testhub.pod.security-context" $ }}
+      serviceAccountName: '{{ .Release.Name }}-rabbitmq'
+      terminationGracePeriodSeconds: 120
+      volumes:
+      - configMap:
+          name: '{{ .Release.Name }}-rabbitmq'
+        name: configuration
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+{{- if .Values.global.persistence.rwoStorageClass }}
+      storageClassName: '{{ .Values.global.persistence.rwoStorageClass }}'
+{{- end }}
+      resources: #storage
+        requests:
+          storage: 8Gi
+{{- end }}

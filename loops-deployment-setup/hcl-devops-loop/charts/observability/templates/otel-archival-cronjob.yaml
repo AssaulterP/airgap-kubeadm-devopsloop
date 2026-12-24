@@ -1,0 +1,245 @@
+{{- $bbEnabled := eq (include "observability.blackboxEnabled" .) "true" -}}
+{{- $bbPersist := eq (include "observability.blackboxPersistenceEnabled" .) "true" -}}
+{{- if and $bbEnabled $bbPersist -}}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}-otel-archival
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+    app.kubernetes.io/component: otel-archival
+spec:
+  schedule: {{ .Values.archival.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        {{- include "observability.labels" . | nindent 8 }}
+        app.kubernetes.io/component: otel-archival
+    spec:
+      ttlSecondsAfterFinished: 600
+      template:
+        metadata:
+          labels:
+            app: otel-archival
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsUser: 10001
+            fsGroup: 10001
+          {{- with (.Values.global).imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- $s3Enabled := and .Values.archival.s3.enabled (not (empty .Values.archival.s3.bucket)) (not (empty .Values.archival.s3.existingSecret)) }}
+          {{- $archivalRegistry := .Values.archival.image.registry | default "" }}
+          {{- $archivalImage := printf "%s%s:%s" (ternary "" (printf "%s/" $archivalRegistry) (empty $archivalRegistry)) .Values.archival.image.repository .Values.archival.image.tag }}
+          {{- if $s3Enabled }}
+          initContainers:
+            - name: archiver
+              image: {{ $archivalImage | quote }}
+              imagePullPolicy: {{ .Values.archival.image.pullPolicy }}
+              securityContext:
+                runAsNonRoot: true
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+              {{- with .Values.archival.resources }}
+              resources:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+              volumeMounts:
+                - name: otel-archive
+                  mountPath: /var/lib/otel/archive
+                - name: tmpdir
+                  mountPath: /tmp
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -e
+                  ARCHIVE_DIR="/var/lib/otel/archive"
+                  BUNDLE_DIR="${ARCHIVE_DIR}/bundles"
+                  FILE_AGE_MIN={{ .Values.archival.fileAgeMinutes }}
+                  RETENTION_DAYS={{ .Values.archival.retentionDays }}
+
+                  mkdir -p "${BUNDLE_DIR}"
+
+                  # --- Archive rotated files older than threshold ---
+                  STAMP=$(date -u +%Y%m%d_%H%M)
+                  BUNDLE_NAME="diag_bundle_${STAMP}.tar.gz"
+                  TMPLIST=$(mktemp)
+
+                  find "${ARCHIVE_DIR}" -maxdepth 1 \
+                       -name 'otel-output-*.json' \
+                       -mmin "+${FILE_AGE_MIN}" \
+                       -type f > "${TMPLIST}" 2>/dev/null || true
+
+                  COUNT=$(wc -l < "${TMPLIST}" | tr -d ' ')
+                  if [ "${COUNT}" -gt 0 ]; then
+                    echo "Archiving ${COUNT} file(s) into ${BUNDLE_NAME}..."
+                    tar -czf "${BUNDLE_DIR}/${BUNDLE_NAME}" -C "${ARCHIVE_DIR}" \
+                      $(cat "${TMPLIST}" | xargs -I{} basename {})
+                    xargs rm -f < "${TMPLIST}"
+                    echo "Created ${BUNDLE_DIR}/${BUNDLE_NAME}"
+                  else
+                    echo "No rotated files older than ${FILE_AGE_MIN} minutes to archive."
+                  fi
+                  rm -f "${TMPLIST}"
+
+                  # --- Retention: purge old bundles ---
+                  echo "Purging bundles older than ${RETENTION_DAYS} day(s)..."
+                  BEFORE=$(find "${BUNDLE_DIR}" -maxdepth 1 -name 'diag_bundle_*.tar.gz' -type f 2>/dev/null | wc -l)
+                  find "${BUNDLE_DIR}" -maxdepth 1 \
+                       -name 'diag_bundle_*.tar.gz' \
+                       -mtime "+${RETENTION_DAYS}" \
+                       -type f \
+                       -exec sh -c 'echo "  Deleted: $(basename "$1")"; rm -f "$1.uploaded"' _ {} \; \
+                       -exec rm -f {} \;
+                  AFTER=$(find "${BUNDLE_DIR}" -maxdepth 1 -name 'diag_bundle_*.tar.gz' -type f 2>/dev/null | wc -l)
+                  if [ "${BEFORE}" -eq "${AFTER}" ]; then
+                    echo "  No bundles exceeded retention threshold."
+                  fi
+                  echo "Archival complete."
+          {{- end }}
+          containers:
+          {{- if $s3Enabled }}
+            - name: s3-upload
+              {{- $s3Registry := .Values.archival.s3.image.registry | default "" }}
+              image: "{{ ternary "" (printf "%s/" $s3Registry) (empty $s3Registry) }}{{ .Values.archival.s3.image.repository }}:{{ .Values.archival.s3.image.tag }}"
+              imagePullPolicy: {{ .Values.archival.s3.image.pullPolicy }}
+              securityContext:
+                runAsNonRoot: true
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+              envFrom:
+                - secretRef:
+                    name: {{ .Values.archival.s3.existingSecret }}
+              volumeMounts:
+                - name: otel-archive
+                  mountPath: /var/lib/otel/archive
+                - name: tmpdir
+                  mountPath: /tmp
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -e
+                  BUNDLE_DIR="/var/lib/otel/archive/bundles"
+                  S3_BUCKET={{ .Values.archival.s3.bucket | quote }}
+                  S3_PREFIX={{ .Values.archival.s3.prefix | quote }}
+                  S3_FLAGS=""
+                  {{- if not (empty .Values.archival.s3.region) }}
+                  S3_FLAGS="${S3_FLAGS} --region {{ .Values.archival.s3.region | quote }}"
+                  {{- end }}
+                  {{- if not (empty .Values.archival.s3.endpointUrl) }}
+                  S3_FLAGS="${S3_FLAGS} --endpoint-url {{ .Values.archival.s3.endpointUrl | quote }}"
+                  {{- end }}
+
+                  echo "--- S3 Upload ---"
+                  UPLOAD_TOTAL=0
+                  UPLOAD_OK=0
+                  UPLOAD_FAIL=0
+
+                  for bundle in "${BUNDLE_DIR}"/diag_bundle_*.tar.gz; do
+                    [ -f "${bundle}" ] || continue
+                    fname=$(basename "${bundle}")
+
+                    if [ -f "${bundle}.uploaded" ]; then
+                      echo "  Skipping ${fname} (already uploaded)"
+                      continue
+                    fi
+
+                    UPLOAD_TOTAL=$((UPLOAD_TOTAL + 1))
+                    S3_DEST="s3://${S3_BUCKET}/${S3_PREFIX}/bundles/${fname}"
+                    echo "  Uploading ${fname} -> ${S3_DEST}..."
+
+                    if aws s3 cp "${bundle}" "${S3_DEST}" ${S3_FLAGS} 2>&1; then
+                      echo "  SUCCESS: ${fname}"
+                      touch "${bundle}.uploaded"
+                      UPLOAD_OK=$((UPLOAD_OK + 1))
+                    else
+                      echo "  UPLOAD FAILED: ${fname}"
+                      UPLOAD_FAIL=$((UPLOAD_FAIL + 1))
+                    fi
+                  done
+
+                  echo "S3 upload summary: ${UPLOAD_OK}/${UPLOAD_TOTAL} succeeded, ${UPLOAD_FAIL} failed."
+
+                  if [ "${UPLOAD_TOTAL}" -gt 0 ] && [ "${UPLOAD_OK}" -eq 0 ]; then
+                    echo "ERROR: All uploads failed."
+                    exit 1
+                  fi
+          {{- else }}
+            - name: archiver
+              image: {{ $archivalImage | quote }}
+              imagePullPolicy: {{ .Values.archival.image.pullPolicy }}
+              securityContext:
+                runAsNonRoot: true
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+              {{- with .Values.archival.resources }}
+              resources:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+              volumeMounts:
+                - name: otel-archive
+                  mountPath: /var/lib/otel/archive
+                - name: tmpdir
+                  mountPath: /tmp
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -e
+                  ARCHIVE_DIR="/var/lib/otel/archive"
+                  BUNDLE_DIR="${ARCHIVE_DIR}/bundles"
+                  FILE_AGE_MIN={{ .Values.archival.fileAgeMinutes }}
+                  RETENTION_DAYS={{ .Values.archival.retentionDays }}
+
+                  mkdir -p "${BUNDLE_DIR}"
+
+                  # --- Archive rotated files older than threshold ---
+                  STAMP=$(date -u +%Y%m%d_%H%M)
+                  BUNDLE_NAME="diag_bundle_${STAMP}.tar.gz"
+                  TMPLIST=$(mktemp)
+
+                  find "${ARCHIVE_DIR}" -maxdepth 1 \
+                       -name 'otel-output-*.json' \
+                       -mmin "+${FILE_AGE_MIN}" \
+                       -type f > "${TMPLIST}" 2>/dev/null || true
+
+                  COUNT=$(wc -l < "${TMPLIST}" | tr -d ' ')
+                  if [ "${COUNT}" -gt 0 ]; then
+                    echo "Archiving ${COUNT} file(s) into ${BUNDLE_NAME}..."
+                    tar -czf "${BUNDLE_DIR}/${BUNDLE_NAME}" -C "${ARCHIVE_DIR}" \
+                      $(cat "${TMPLIST}" | xargs -I{} basename {})
+                    xargs rm -f < "${TMPLIST}"
+                    echo "Created ${BUNDLE_DIR}/${BUNDLE_NAME}"
+                  else
+                    echo "No rotated files older than ${FILE_AGE_MIN} minutes to archive."
+                  fi
+                  rm -f "${TMPLIST}"
+
+                  # --- Retention: purge old bundles ---
+                  echo "Purging bundles older than ${RETENTION_DAYS} day(s)..."
+                  BEFORE=$(find "${BUNDLE_DIR}" -maxdepth 1 -name 'diag_bundle_*.tar.gz' -type f 2>/dev/null | wc -l)
+                  find "${BUNDLE_DIR}" -maxdepth 1 \
+                       -name 'diag_bundle_*.tar.gz' \
+                       -mtime "+${RETENTION_DAYS}" \
+                       -type f \
+                       -exec sh -c 'echo "  Deleted: $(basename "$1")"; rm -f "$1.uploaded"' _ {} \; \
+                       -exec rm -f {} \;
+                  AFTER=$(find "${BUNDLE_DIR}" -maxdepth 1 -name 'diag_bundle_*.tar.gz' -type f 2>/dev/null | wc -l)
+                  if [ "${BEFORE}" -eq "${AFTER}" ]; then
+                    echo "  No bundles exceeded retention threshold."
+                  fi
+                  echo "Archival job complete."
+          {{- end }}
+          volumes:
+            - name: otel-archive
+              persistentVolumeClaim:
+                claimName: {{ printf "%s-otel-blackbox-archive" .Release.Name | trunc 63 | trimSuffix "-" }}
+            - name: tmpdir
+              emptyDir:
+                sizeLimit: 1Mi
+{{- end }}

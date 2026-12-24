@@ -1,0 +1,58 @@
+{{- if .Values.enabled -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-dashboard-setup-script
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: dashboard-setup-script
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: Helm
+data:
+  setup.sh: |
+    #!/bin/sh
+    set -e
+
+    OSD_URL="https://{{ .Release.Name }}-hcl-devopsplan-prod-dashboards:5601/opensearch-dashboards"
+    TENANT="global"
+
+    if [ -z "$OSD_USERNAME" ] || [ -z "$OSD_PASSWORD" ]; then
+      echo "Error: OSD_USERNAME or OSD_PASSWORD not set. Check Kubernetes Secrets."
+      exit 1
+    fi
+
+    echo "--- STARTING DASHBOARD SETUP ---"
+
+    echo "Waiting for OpenSearch Dashboards..."
+    until curl -s -k -u "$OSD_USERNAME:$OSD_PASSWORD" "$OSD_URL/api/status" | grep -q '"state":"green"'; do
+      echo "Dashboards not ready yet... sleeping 5s"
+      sleep 5
+    done
+    echo "OpenSearch Dashboards is READY!"
+
+    create_pattern() {
+      ID=$1
+      TITLE=$2
+      TIME_FIELD=$3
+
+      echo "Creating Index Pattern: $TITLE..."
+      curl -s -k -X POST "$OSD_URL/api/saved_objects/index-pattern/$ID?overwrite=true" \
+        -H "osd-xsrf: true" \
+        -H "securitytenant: $TENANT" \
+        -H "Content-Type: application/json" \
+        -u "$OSD_USERNAME:$OSD_PASSWORD" \
+        -d "{
+          \"attributes\": {
+            \"title\": \"$TITLE\",
+            \"timeFieldName\": \"$TIME_FIELD\"
+          }
+        }"
+      echo ""
+    }
+
+    create_pattern "ss4o-logs" "ss4o_logs-*" "@timestamp"
+    create_pattern "ss4o-metrics" "ss4o_metrics-otel-*" "@timestamp"
+    create_pattern "otel-traces" "otel-v1-apm-span-*" "startTime"
+
+    echo "--- SETUP COMPLETE ---"
+{{- end }}

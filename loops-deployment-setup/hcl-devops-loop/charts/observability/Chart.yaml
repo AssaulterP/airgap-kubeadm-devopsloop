@@ -1,0 +1,21 @@
+apiVersion: v2
+appVersion: 2.6.1
+dependencies:
+- alias: otel-collector
+  condition: otelCollector.enabled
+  name: opentelemetry-collector
+  repository: https://open-telemetry.github.io/opentelemetry-helm-charts
+  version: 0.97.1
+description: OpenTelemetry and Data Prepper for observability with existing OpenSearch
+keywords:
+- observability
+- opentelemetry
+- opensearch
+- data-prepper
+- monitoring
+- tracing
+maintainers:
+- name: DevOps Team
+name: observability
+type: application
+version: 1.0.0

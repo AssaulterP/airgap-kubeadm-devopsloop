@@ -1,0 +1,81 @@
+{{- $imageSpec := include "{{ .Chart.Name }}.imageSpec.mcp-server.build" . | trim -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ index .Values "mcp-server" "service" "name" }}
+  labels:
+{{ include "hcl-devops-build.labels" . | indent 4 }}
+spec:
+  replicas: {{ index .Values "mcp-server" "replicaCount" }}
+  selector:
+    matchLabels:
+      app: {{ index .Values "mcp-server" "service" "name" }}
+      app.kubernetes.io/instance: "{{ .Release.Name }}"
+  template:
+    metadata:
+      labels:
+        app: {{ index .Values "mcp-server" "service" "name" }}
+        app.kubernetes.io/instance: "{{ .Release.Name }}"
+    spec:
+      {{- include "devopsbuild.securityContext" . | nindent 6 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: scripts
+          configMap:
+            name: {{ .Release.Name }}-build-scripts
+            defaultMode: 0755
+        {{- include "devopsbuild.privateCaVolumes" . | nindent 8 }}
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        {{- include "devopsbuild.privateCaInitContainer" (dict "imageSpec" $imageSpec "pullPolicy" (index .Values "mcp-server" "image" "pullPolicy") "context" .) | nindent 8 }}
+      containers:
+        - name: {{ index .Values "mcp-server" "service" "name" }}
+          image: {{ $imageSpec | quote }}
+          {{- include "devopsbuild.containerSecurityContext" . | nindent 10 }}
+          imagePullPolicy: {{ index .Values "mcp-server" "image" "pullPolicy" }}
+          env:
+            - name: MCP_PATH
+              value: {{ index .Values "mcp-server" "ingress" "path" | quote }}
+            - name: MCP_BACKEND_URL
+              value: "http://127.0.0.1:{{ index .Values "mcp-server" "service" "ports" "http" }}{{ index .Values "mcp-server" "ingress" "path" }}"
+            - name: MCP_LOG_LEVEL
+              value: "INFO"
+            - name: KEYCLOAK_SERVICE
+              value: "http://{{ print .Release.Name "-ssocloak" | trunc 20 | trimSuffix "-" }}-http"
+            - name: ISSUER_URL
+              value: "https://{{ .Values.global.domain }}{{ .Values.global.platform.oidc.issuerPath }}"
+            - name: MCP_AUDIENCE
+              value: "mcp:build"
+            - name: MCP_SCOPES
+              value: "mcp:build:all api:build:all"
+            - name: UCB_TOKEN_EXCHANGE_CLIENT_ID
+              value: "mcp:build"
+            - name: UCB_TOKEN_EXCHANGE_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: oauth-client-secret
+                  name: '{{ tpl (index .Values "platform" "mcp" "oidc" "clientSecret") . }}'
+            - name: TOKEN_EXCHANGE_DISABLE_SSL
+              value: "false"
+            - name: SSL_CERT_FILE
+              value: '/etc/ssl/certs/ca-bundle.crt'
+            - name: UCB_TOKEN_EXCHANGE_AUDIENCE
+              value: "api:build"
+            - name: UCB_TOKEN_EXCHANGE_SCOPE
+              value: "api:build:all"
+            - name: UCB_BASE_URL
+              value: "https://{{ .Values.global.domain }}{{ .Values.ingress.path }}"
+            - name: JWKS_URI
+              value: "https://{{ .Values.global.domain }}{{ .Values.global.platform.oidc.jwksPath }}"
+            - name: MCP_URL
+              value: 'https://{{ .Values.global.domain }}'
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- include "devopsbuild.privateCaVolumeMount" . | nindent 12 }}
+          ports:
+            - containerPort: {{ index .Values "mcp-server" "service" "ports" "http" }}
